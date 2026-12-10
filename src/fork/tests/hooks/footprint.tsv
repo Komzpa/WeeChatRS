@@ -1,0 +1,169 @@
+# Path, deleted-line ceiling, unmarked-added-line ceiling, marker ceiling, SHA-256, reason.
+# The source archive check uses the digest to pin both upstream lines and the allowed exceptions.
+.cargo/config.toml	0	0	0	0fc30f27f20cc08c09e3b3107a7b79b0beac992fe66969a744b15900ed5322ab	-
+.dockerignore	0	0	0	74d3b59e206d3a2866b465df61181ea5d765f61097c4bcc4002cfbea4b768105	-
+.github/workflows/release.yml	0	0	0	2aa992254e7400fa13231bd9d1a8c1d3d8e0d837ebd8c27a870aafc8bc6fd40d	-
+.gitignore	0	0	0	d718ac948c2ab7d3234c079b2705aa579d597e04ed6448c83ac45609a32b5c8f	-
+BUILDING.md	0	0	0	8fe35f467278695af80d81df19bbb5d837a08528055f08e9046b82a481c6e10b	-
+CONTACT.md	0	0	0	4573c96ea64631b7b11fa8e742f491046aea8eeb6ce3546ad59af405393b9f5c	-
+CONTRIBUTING.md	0	0	0	52cecb4cb0f8a16fbf1136c8927a2dc3e6a5817317b1fc1d60c544586229ebb7	-
+Cargo.lock	0	3	0	84cb0d5426fa405638c0be1d42d129bd79dfbbb51059a7cb9421488034c166c1	Record fork runtime dependency edges for offline builds.
+Cargo.toml	1	6	0	5118dae3a16ca0c750a71e0bf41fd08eb7bdfb368699f95dbbafd7041029fe2f	Declare runtime dependencies for settings, text layout and native integration.
+LICENSE-APACHE	0	0	0	cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30	-
+LICENSE-MIT	0	0	0	c6e5b0681002364f11ab7691e3cc727835eabb673d178413714700c734ba3395	-
+README.md	0	0	0	b693d6b4185cdec98f21aad98ad3b70fdc53f85f2739a45e916b0836c9976980	-
+assets/MOCKUPS.md	0	0	0	c11266ac46dbad38d8a0bf4c0d10adbff20a1a8bdf022eed25405057bd8089b6	-
+assets/fonts/CascadiaCode-Regular.ttf	0	0	0	c33ef522cdfeff99907fb54f3e97152bb18bfb9b56ec2fef4d4ceec51c8974a4	-
+assets/fonts/FiraCode-Regular.ttf	0	0	0	5992ab9640e2df491b2f609467b1de60e8bc39b2c28db184342a0592d98f6117	-
+assets/fonts/JetBrainsMono-Regular.ttf	0	0	0	a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f	-
+assets/fonts/LICENSE-Phosphor.txt	0	0	0	dc440c2ee985a57add4a93b0b2bedaf5827cf6870573df51401f944cc9e4546e	-
+assets/fonts/OFL-CascadiaCode.txt	0	0	0	82c05d6c53dfa0c9025985c19e371810020b74ed2c61d51d370f2a8ab2506d52	-
+assets/fonts/OFL-FiraCode.txt	0	0	0	1d41e10031ab125302780a05ec4c91d218e47db0c7e37cf315cce5e608cdc25c	-
+assets/fonts/OFL-JetBrainsMono.txt	0	0	0	30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad	-
+assets/fonts/Phosphor.ttf	0	0	0	2f3879d54b8fbdfff4a72c36f75ea04337feaf668264fb8c1e72c5d0f99d8ff2	-
+assets/icon.icns	0	0	0	5e1e634b0ef86828c7f59f69a5004ed2685fa7a43bcd17716cf44544b1f5b91a	-
+assets/icon.ico	0	0	0	346273763215bb9eb93d83f581b7539b1ac72aa7aa9fa93a3299e78b72cd0bed	-
+assets/icon.iconset/icon_1024x1024.png	0	0	0	80051954df93b974b642446de4b6917c7013186706cc5fbdba392b8a5f1e49d9	-
+assets/icon.iconset/icon_128x128.png	0	0	0	b289bbe85fd934638a9a5c5d711cd97a287bfb2534d8fa017d3c39b23fefdec6	-
+assets/icon.iconset/icon_128x128@2x.png	0	0	0	1c6342b983951c2cae10fadbc243d3401fd55f1376e8e3810547662025ed064b	-
+assets/icon.iconset/icon_16x16.png	0	0	0	88c5104ec50f0aea126ddaa301ab90a8d657855efac13dec3c197bfe88467f20	-
+assets/icon.iconset/icon_16x16@2x.png	0	0	0	85f306ba0a245e4aa3411b0cc3c887bd74715227bcb3a0d59c073fe5f42a3b58	-
+assets/icon.iconset/icon_256x256.png	0	0	0	1c6342b983951c2cae10fadbc243d3401fd55f1376e8e3810547662025ed064b	-
+assets/icon.iconset/icon_256x256@2x.png	0	0	0	d1d2db090f03cd4facf46be994cd00becf62d415e427f4946828cecee989dfb8	-
+assets/icon.iconset/icon_32x32.png	0	0	0	85f306ba0a245e4aa3411b0cc3c887bd74715227bcb3a0d59c073fe5f42a3b58	-
+assets/icon.iconset/icon_32x32@2x.png	0	0	0	03356a57f98485d9ee9750bc877a765464660f98baaa6883bfba12be4f078119	-
+assets/icon.iconset/icon_512x512.png	0	0	0	d1d2db090f03cd4facf46be994cd00becf62d415e427f4946828cecee989dfb8	-
+assets/icon.iconset/icon_512x512@2x.png	0	0	0	80051954df93b974b642446de4b6917c7013186706cc5fbdba392b8a5f1e49d9	-
+assets/icon.iconset/icon_64x64.png	0	0	0	03356a57f98485d9ee9750bc877a765464660f98baaa6883bfba12be4f078119	-
+assets/icon.iconset/icon_64x64@2x.png	0	0	0	b289bbe85fd934638a9a5c5d711cd97a287bfb2534d8fa017d3c39b23fefdec6	-
+assets/icon.png	0	0	0	80051954df93b974b642446de4b6917c7013186706cc5fbdba392b8a5f1e49d9	-
+assets/icon.svg	0	0	0	7239732ca55159d936f4c417c14ee751c57aebdeb638866232dc86e4eb1bc96a	-
+assets/mockups/concept_b1_master.jpg	0	0	0	6fc2eeb9a50e540b5503e33999e400d65349da9e6d977dcceb1262f9ebcd5c68	-
+assets/mockups/concept_b4_master.jpg	0	0	0	12da542217eb66256389501f3a465a6e61541adf4bee5f9e96fdaeb188677411	-
+assets/mockups/matrix_exploration_grid.jpg	0	0	0	86883bf13d321da46fb7c5570dfe4d2dd84e1cd7c3524bfe25d6c8fed0fe1d62	-
+assets/notification-icon.png	0	0	0	2bc61ece4b4443dcfcbfb7f9f11d2c845624f1f60710beeec1e7119c6ecb4573	-
+assets/themes/Batman	0	0	0	aa621446c05c13841121dad6389b96769f942df949e853c82d730d698dd8b238	-
+assets/themes/Catppuccin Latte	0	0	0	4ceccc379d203d89f93c1509b8873adf12987c9b3a967220ec784305a016e9ef	-
+assets/themes/Catppuccin Mocha	0	0	0	85f4db264fd0cc858969f0097fbde21a7d177a57692d344c63d6c93b9e7d4ed2	-
+assets/themes/Darkweb	0	0	0	747aa1a0fa4445f8ed8c54732f6ae8255e3e13532485535930b67d56f7010444	-
+assets/themes/Doom One	0	0	0	30451c91c38962a97a18d559a29ff06a992e438bede29c09a777eed2720af3d7	-
+assets/themes/Dracula	0	0	0	e6990f485cb0001cd62109e5aa94d34d4f60bb85798735b995a4158ee1ff033f	-
+assets/themes/Glacier	0	0	0	b1dc26212d1edb8ecb74f82f7686181bae858c3a98fc5e26296aa35d9925927d	-
+assets/themes/Gruvbox Dark	0	0	0	2f9ea0d3bc429e78f6cdb19cb1104f522bf187664f14922f3001ed7c0af54595	-
+assets/themes/Gruvbox Light	0	0	0	79bcb924ea79bfb563b729ee57184e729deb7648175bae97a09aedde7bfb5a80	-
+assets/themes/LICENSE	0	0	0	2373168614b527494dff99eb393024608216db79f687d58bad420f6c1e0ad192	-
+assets/themes/Monokai Pro Light	0	0	0	9eefcb6a323edbf537c67d5f3caad94fce8ae490c9f04d4e8b1d8d916d40f278	-
+assets/themes/Nord	0	0	0	2e6664c01db6a651eb0d19123cff6f744997e3e3b7b0c2b6b8f7177138be50a4	-
+assets/themes/One Half Dark	0	0	0	e2296672f089d8476186b234bc8c46f4810d397df02951f0259eea241476db93	-
+assets/themes/TokyoNight	0	0	0	40836def07238c031f7661ece8c4c2b6fa925e7f8ac2c79f720844aac27340d8	-
+assets/themes/iTerm2 Solarized Dark	0	0	0	9da77ad112701ac55101babbbbfdb7695cc6461ffefe9fa67224f7f9bee38dcb	-
+build-flatpak.sh	0	0	0	c24fb760538f30b8972bf400a20371ab27113d5388ad7fc1a8db10b1631fd769	-
+build-linux.sh	0	0	0	9b207c908996ded804d8f3073af11a801c9587fdb45272d1de6979b5d8f907ca	-
+build-macos.sh	0	0	0	2a3570f49b7d306de29baf4472ee6bf46d3347374e7043af2b559f2b7c527a70	-
+build-msix.sh	0	0	0	aada996a449cb17bc65711448649fb100b5a046be8f74519a127ad622cde838c	-
+build-windows.sh	0	0	0	4b0b2f01a6e68d79d3c4f60d02a9d15b25f62855e3050678f1fcc6a59591f718	-
+build.rs	0	0	0	f1cf405bdc07dc1060efbb2f22a112682816f59d3abf187a450694d397471229	-
+crates/chat-crypto/Cargo.toml	0	0	0	23e9652e4045996f01c022baa5bfd07815a6067f6d787c1f5aab2c55d70b95d6	-
+crates/chat-crypto/LICENSE-Irkki	0	0	0	d6aeef9d8ac8a005009c50ee61c46cf90c6e67dd235abd1d689a84aa12f954b6	-
+crates/chat-crypto/LICENSE-libsignal-AGPL-3.0	0	0	0	0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0	-
+crates/chat-crypto/build.rs	0	0	0	5590976ff5f2f9f1d3604752e68df6f203147ed3d67523b61a932d382cb93d70	-
+crates/chat-crypto/examples/protocol_probe.rs	0	0	0	e1b752898a4c7a512c386248a575fe3ddf20e42d9dcab5b088c030d9fa5d2a53	-
+crates/chat-crypto/native/bridge.c	0	0	0	b88e3c51c0b657d74e1ba1e73273d1859579790f6ae8c4d115d6beaee4bbec69	-
+crates/chat-crypto/native/bridge.h	0	0	0	9e5799dbdc81caee5a09e5a7e0adabe027696f0744f722a773c67cfa15fdda0f	-
+crates/chat-crypto/src/framing.rs	0	0	0	9ed1523d84fdb7c87badf6064dec7fdaef9fb46717ccede09ceafc38e85a0954	-
+crates/chat-crypto/src/lib.rs	0	0	0	9e9827bcccf673aac73c4ca4868e7df790f5e33624e33a85b3a3d8b336ea2042	-
+crates/chat-crypto/src/otr.rs	0	0	0	4f74c76be1364dc6433ad3a93c586913b41fa1758dcd06c557d182699b8c0a2c	-
+crates/chat-crypto/src/self_test.rs	0	0	0	1992745e5f082267cc4fcb34b33fa31adc74965403b2893d4aef9d97ae50acab	-
+crates/chat-crypto/src/signal.rs	0	0	0	e6fa5c5187cdf8d103012d0b4d9e2e69f32c664f253ae550699aa8371e44dd8d	-
+crates/chat-crypto/tests/conversations.rs	0	0	0	483bb2f47d668c1d06d95b8922d5c590f98a2e26507e8e5a88765f242e6693f7	-
+crates/chat-crypto/tests/interop_reference.py	0	0	0	26f39849794d8aaff934e2b03dd8294d68ff0be12fa3a92542fc6c5ebb35856d	-
+docker/Dockerfile.flatpak	0	0	0	0b46c9081106f1809428f95f030efde9b636ec59b186a9866c0814da7eeb2d36	-
+docker/Dockerfile.msix	0	0	0	407ad862853caf5f94a72c15d0c98267b02956d9429553cbbce0d73284593b53	-
+docker/Dockerfile.windows-aarch64	0	0	0	b23c0d587ae74eda5aa64294c340f906b1ab464de220ba63ebd28c4b18bcfb23	-
+docker/Dockerfile.windows-x86_64	0	0	0	82457fef395f9aaae5d84a7d9f510522c50b2942db2834fc6e4857073ef23d75	-
+docs/architecture.md	0	0	0	c7f5838dce475a02fdd440c10cdf31950cbc660c4f26b5a864c97c32b36ce0e1	-
+docs/bouncers.md	0	0	0	7bc7e20b4f326e94be27652e6dfadc258751e3cbaee7a824674f0bdd7d71e478	-
+docs/encryption.md	0	0	0	69791d5bfa9a4144bd9466fe3f912ebac00d065e78bfd3ed8add9c9bf4385661	-
+docs/injected.md	0	0	0	bd687c243a8acb9c8ccd807cd9f3e01a87dce9f7a05e5aa903000709f946082e	-
+docs/irc.md	0	0	0	bcea767555478e63c585ff8615bd6229452a68056dd3dce3620b46b03925d938	-
+docs/packaging.md	0	0	0	d6b85734a7c781278ca86bd20ea05d24745365d08b68cf612c2935cbddb003dd	-
+packaging/flatpak/io.github.rnocx.WeeChatRS.desktop	0	0	0	7b1c62a88d85e4985dae96fb073a9d86abdddf5e2c4f59d2185d18d2f2199372	-
+packaging/flatpak/io.github.rnocx.WeeChatRS.metainfo.xml	0	0	0	a3c3673a0793719c0b76b6750024c0f0eeda0b458dd549812fa865291aaf390d	-
+packaging/flatpak/io.github.rnocx.WeeChatRS.yml	0	0	0	b925843d24cde6988035baf2ae4c888494f37ae40080e16ca91f470420ae66aa	-
+packaging/linux/install.sh	0	0	0	1692a12bf3c08cc1698d85165a32354273df23bc6b0790df2b3f17210731134f	-
+packaging/linux/package.sh	0	0	0	a0ea1828de9f4e5281f379ec727477f46d15e4d77efd54b0e518bcd2dd4789d6	-
+packaging/linux/weechatrs.desktop	0	0	0	3d6010c7598d3eba137a6e3ac8758de32e56bf29dcf982da27a28a667cb49e83	-
+packaging/msix/AppxManifest.xml	0	0	0	2827c123d274c39188638553aeb88da1ec021d7c063ca3262efb1607a8c50b75	-
+packaging/windows/package.sh	0	0	0	009df7425c60bb5ba49ba9adca0d30ba1ac059db82bb9bc2b71ab221dc91abde	-
+screenshots/channel_list.png	0	0	0	4b3e91affec0286511d59fae4f489e5222cfab48e5faa4e8984beeab3989a5f1	-
+screenshots/connection_irc.png	0	0	0	6e42904da439823b1940f98a3190890363dc4c639ad7748319c1a5640d02b606	-
+screenshots/connection_weechat.png	0	0	0	ffb28a85e8084057abc3d7e33f4108dd079b266cbc2b2ed8171e5c97ddcc6c45	-
+screenshots/connections.png	0	0	0	43795eefb6feb2d40cd7a16363a2de9ae9e7519d653274335b02fcccdee64f2b	-
+screenshots/connections_znc.png	0	0	0	bbe4e3ea3096a78043d3ba13d299a736d81bee0a0759be6d452eb637c6d932a1	-
+screenshots/fset.png	0	0	0	a4c97a120b5c103897d537cbf9eb44f7cbb275d194cec3be024f827d1168e2d2	-
+screenshots/main.png	0	0	0	961e7190ef0bca6641a36c127e7dc247e66ae4e8f2dda14be1fcaefdbaaf1d76	-
+screenshots/mentions.png	0	0	0	c592e503a7b5d1c48504e6bb35aec7223a4ae0a1e4c346071229463eeb2aeb05	-
+screenshots/settings_chat.png	0	0	0	8398966faafba161f601351891dede18644dba58f0fc04a0fc50c95f4cd01fb7	-
+screenshots/settings_theme.png	0	0	0	13b8764092cddd9774cad06e90036701bb3de743e8721ebc525db68b3f294253	-
+screenshots/spell_check.png	0	0	0	cdb19801f90867f557caf3b57d008af93e022e4f3347aebaa7310608a63312e4	-
+screenshots/themes.png	0	0	0	994c33148f0bde2ea190c6d509e42029f5a39adc37e76414058059685382bdd6	-
+scripts/build-crypto-deps.sh	0	0	0	f20778c66664adbe6d3dbd27f942105c063ed927add5fda17812dae1029eda46	-
+scripts/package-crypto-licenses.sh	0	0	0	a4545b77dd0855918dc466635683ccefaa6e31bce54cf1cde4d12383344400c0	-
+src/desktop_integration.rs	0	0	0	06c9e59d532af833ad3e557da586b07aaa970be9d634b15cc513060f56904cd0	-
+src/main.rs	0	0	2	bd28cb82380bcb17085a642d984a531348da6d47cb02a65a8699bf94c8537925	-
+src/relay/backend.rs	0	5	8	055ca8f492a278cf3db86e6da728f3ce9743771bf4ca445ef92ff48974503e8f	Separate the trait extension methods from the existing backend API.
+src/relay/encryption.rs	0	0	0	8ebf634e4e5ec5596bfcc77d2671d9953fc5da635663a432af65e47b1682d116	-
+src/relay/injected/api.rs	0	0	0	9705ef63677865c80c0408e258861e24c17d90fc8005bbd6abefb5f0838c3c58	-
+src/relay/injected/mod.rs	0	0	0	d8a12bd882e2f5b089a599f59dc3d38422aea821f0c8c548bd2f880d05269aa2	-
+src/relay/injected/session.rs	0	0	0	0a179ff2d4da9fd1a9cf07fbe26ebe0929aa68b0871caf26b3306dcd80b87c54	-
+src/relay/irc/connection.rs	0	0	0	98b561cd4bd1abddd61623126cfed366b5f6b59f463c6199f7a227b43658454a	-
+src/relay/irc/mod.rs	0	0	1	3c02e248260ad0b20b1e1ef63656f48b13da1e518b067815368b214ebbfb3d97	-
+src/relay/irc/parser.rs	0	0	0	8446524ffaa27d60a727c53d864fb96ff0d6cea14ac6acda7a2cc81642ab00d6	-
+src/relay/mod.rs	0	0	0	9d0cea5221e88595f3661069dbcd33f5112aee9fb7fdd01965f1d00850861a7f	-
+src/relay/models.rs	0	1	1	0cdd788064e5de60574aa81720346583e45705675a660688cb99aba759bac08a	Carry a socket generation on relay responses without serializing it.
+src/relay/presence.rs	0	0	0	9b08d43ae6b6df258b19907e4ef89f049bf36b1a4c525afe873b4ad4ef344883	-
+src/relay/smartfilter.rs	0	0	0	e71db1b7099a1ea010de60117dfca1bb138f729a4598dacac338dbc6464dea24	-
+src/relay/weechat/event_handler.rs	0	2	59	36830deb7cf8f5b05a366672ece106e6e5d21f158af6d01a8342e1e9299d44c1	Separate relay ingress hooks from the upstream response and line processing.
+src/relay/weechat/mod.rs	2	20	22	2ca0a4009e788587ffe83f409958f74ac24a1d246346d9bb16e0a0cd1908c7cd	Bind reads and writes to relay sessions and handle native attachment batches.
+src/ui/alias.rs	0	0	0	5c92edcb5df8e32c4b6fd8c36cacd6577d567a6581148a8db6ec056d551a7084	-
+src/ui/ansi.rs	0	0	0	575b2872c44830d8e1a6a50ac7bf1e1a99b8d68ba12556f4c872a13c308e7a83	-
+src/ui/app.rs	10	18	156	f0c3446c43202d68786e0f38455c593be62ca78860504f141564777654beceb6	Initialize persistent state and dispatch frame, connection and composer extensions.
+src/ui/channel_list.rs	1	1	2	fbfea8fca5908de4283832049dc81c56e1325a5bf3f1f851c2a3964f79c01b7d	Allow the fork sidebar to measure the same channel list rows.
+src/ui/emoji.rs	0	0	0	82410867ae487c1092ccd38179960236dcba8605a014d33be8cc48ca5a970561	-
+src/ui/fileshare.rs	0	0	0	74a2b06061ff3911332a95dcfa3203c14308449b40ac4ffc884fce3823ced558	-
+src/ui/fonts.rs	0	0	1	c2dd741b0cc776885004b3016b24bb6211177c39fa23da78bdcb9a2827482e56	-
+src/ui/fset.rs	1	1	3	b21ba87c7753b37f2d7c0f09acf5f261493c9a7135885ec23f9cedd643b613ae	Allow the fork UI to identify and handle fset panels.
+src/ui/icons.rs	0	0	0	0bf4edd46f6b66cde3e45331bfaf56bcd258c7389d22cac06ce29951da1140f0	-
+src/ui/ignore.rs	0	0	0	bd523d65abf4b34ef99f207020daa19f151c33bd79bae63093a757b585b5ab0f	-
+src/ui/input.rs	1	0	26	e8d5474e88b81ff9709e28c68620e8e0563d2552ef4d18f534054814432b1c69	Keep out-of-date composer targets from sending through the upstream wire call.
+src/ui/keybinds.rs	0	0	0	eaf9a873ee7e1919dc1565a77e2696c5566259b74fc0a0413babae9762f4ddc4	-
+src/ui/lag.rs	0	0	0	fa3ab0a362569e3b2f72df9d6b05479fe8bfaa6db92866f5d1314f8dd34c1790	-
+src/ui/mentions.rs	1	1	1	f14cc2490e36d86490f605023a9be10ea730d160fd54d5c5f8dec7e83e237cc9	Share mentions rendering with the fork UI.
+src/ui/mod.rs	0	0	2	4602cb76a3b1a4aa09c4c36aac9b851b44109eb055a47ebfc8351515a5e87961	-
+src/ui/nicklist.rs	0	0	0	bb541379252431581c982b86a5b72972d32fc118e8ea5c103ac4a642f62575cb	-
+src/ui/notify.rs	0	0	0	a32cd493de8ec197bef0ae663a9755f0fceb53b1a4d4fbdefca0d4b94bd36bda	-
+src/ui/np.rs	0	0	0	eb695126b0c772e05a35902dbc0b5ffb8de45802905ddb9b03c207fb9066b313	-
+src/ui/oper.rs	0	0	0	f0e7a47347228ce405ad2db69b0b6b93b72fef689782ba63410c4c544405b4e4	-
+src/ui/paste.rs	2	1	10	e6a1c6c07c7a5ac0dd0cf812fa3298ca8783a4e926c8c119e9e90e3cf7dcb8a9	Carry deferred paste destinations through the existing dialog and queue.
+src/ui/pending.rs	0	0	0	77d2b53fe7142714f7e266ad9b15410a968c701f26272723542d533dab1e06cd	-
+src/ui/privatebin.rs	0	0	0	621cf693c1efbd6e4d5dbc4834774610be9a64b39dd6a0ede0e1578ce3b170c6	-
+src/ui/quick_switcher.rs	0	1	4	46cfe9039d58516e2765695734a5d7c2a3f8941866b9edc1bd2bfc03ba991911	Separate the fork alias lookup from upstream matching.
+src/ui/read_sync.rs	0	0	6	54461c2da791e8a11ebcae051320d15996d4d7b493d1411e90cfede3ab979de1	-
+src/ui/scripts.rs	0	1	18	d0b7f4500563add2f4fb526ece3585433c6b02512d29a1a4069d64799f6d5a71	Separate the guarded script action from the original action.
+src/ui/secure_storage.rs	0	0	8	8045c264805c1b382bcbf1d6a06a57b1637fc6117d619c65dd10b664b627fdb7	-
+src/ui/server_search.rs	0	0	0	113aadeca77e39476fb6f8133dbe3afce7385ed06b9598e2ed89594534396d2e	-
+src/ui/settings.rs	6	0	25	316385b9166a0907b67f4225517bb7ead946b00fe7925f3d188a3ceb12757b9d	Defer credential actions from the existing connection widgets. Let the session modal own Escape in Connections.
+src/ui/spellcheck.rs	0	0	0	66456bdce5dcbee0577df0384b6d5c44a77c11be598f09a425098590fda01f28	-
+src/ui/ssh_tunnel.rs	0	0	0	0304b16c1b55a4a79f22b671fd834da050fd90b20499b8ac6bc496db36df8df6	-
+src/ui/sysinfo.rs	0	0	0	b1eb8be8b26c92b20f325e003fb436f8d98e37bebfb4d72394c7f9910ffab98c	-
+src/ui/testdata/script_lines.txt	0	0	0	dbe5295dab75a87607b6b6545ec24a45f2b87543d52f4d72e2ab0c8492e33c73	-
+src/ui/testdata/wallpaper.jxl	0	0	0	d97e8e82ba2de7558840b85a232cd525a66af9c75d76e5ff6d327f74a27ffe1d	-
+src/ui/theme.rs	0	0	0	81650db82571fcf1e4a034b2226c01369b9a76c0b163911a5553328e45f48c23	-
+src/ui/topic_editor.rs	0	3	7	03d24f8b27868839d7610234b3bb6c1c57f066834ebffb18424687a815fbf9d6	Carry the guarded topic destination through the edit lifecycle.
+src/ui/totp_prompt.rs	0	0	0	4e64b0004cec9607772a4c9e1d208920b3a60fd5802576672dac1687931373c3	-
+src/ui/typing.rs	0	0	0	1893e9d29d0545713e7c347ef1f62af500d13712c2c9c453de33e12972c7ad69	-
+src/ui/update_check.rs	0	0	0	d3ce306eac8ae05702c26d29499d38759fccfff42564f5b0638d6f9a92137dd5	-
+src/ui/url_safety.rs	0	0	0	2e23ea1cfb01222a5f8c2aada771d904e9fa361963ffd2ac7ea7115c6bfe1e37	-
+src/ui/vibrancy.rs	0	0	0	51b0905979f2cf3ed50d44e2449ae63a60734b1831773dad4f89944ace468385	-
+src/ui/wallpaper.rs	0	0	0	9f2e2bab9e0476f0af7b115d911f198c6ff1331d66dde50affc8e6236034e8ef	-
+src/ui/znc.rs	0	0	0	ad8b461a2dcfbb81d2eed446bd4d9f4f3c24327f71a42d641ffef47f93be8e3f	-
