@@ -7,6 +7,9 @@ use crate::ui::ansi::{ANSIParser, ANSISection};
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct WeeChatResponse {
+    // fork-hook: relay-response-generation
+    #[serde(skip)]
+    pub(crate) socket_generation: Option<u64>,
     pub request_id: Option<String>,
     pub event_name: Option<String>,
     pub code: Option<i64>,

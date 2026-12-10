@@ -23,6 +23,7 @@ tokio-tungstenite = { version = "0.21", features = ["native-tls"] }
 http = "1.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+ron = "0.12.2"
 url = "2.5"
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
@@ -34,6 +35,8 @@ rfd = "0.17"
 reqwest = { version = "0.12", default-features = false, features = ["native-tls", "rustls-tls-native-roots", "multipart", "stream", "gzip", "deflate", "brotli"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 fontdb = "0.22"
+ttf-parser = "0.24"
+unicode-segmentation = "1.13.2"
 sysinfo = { version = "0.32", default-features = false, features = ["system"] }
 spellbook = "0.4"
 encoding_rs = "0.8"
@@ -48,6 +51,9 @@ jxl-oxide = { version = "0.12.6", default-features = false, features = ["image"]
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 native-tls = "0.2"
 tokio-native-tls = "0.3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphics", "NSResponder", "NSScreen", "NSView", "NSVisualEffectView", "NSWindow", "NSWorkspace"] }
@@ -82,4 +88,3 @@ winresource = "0.1"
 
 [dev-dependencies]
 tempfile = "3"
-ttf-parser = "0.24"

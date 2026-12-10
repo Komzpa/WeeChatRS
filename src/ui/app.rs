@@ -1,3 +1,6 @@
+use crate::fork::ui::edit_menu::WithEditMenu as _;
+// fork-hook: chat-row-frame-extension
+use crate::fork::ui::row::WithAttentionMargin as _;
 use crate::relay::backend::{BackendClient, BackendEvent};
 use crate::relay::weechat::{WeeChatClient, WeeChatConfig};
 use crate::relay::models::*;
@@ -141,6 +144,8 @@ const IMAGE_MAX_DECODE_SIDE: u32 = 12_000;
 const IMAGE_MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// An image someone linked to, fetched and decoded off the UI thread.
+// fork-hook: name-emoji-image-loader
+pub(crate)
 async fn fetch_image(url: &str) -> Result<egui::ColorImage, String> {
     let bytes = fetch_image_bytes(url).await?;
     tokio::task::spawn_blocking(move || decode_image(&bytes)).await.map_err(|e| e.to_string())?
@@ -622,6 +627,8 @@ impl ConnectionProfile {
         if self.ssh_user.is_empty() && self.ssh_port.is_none() {
             return;
         }
+        // fork-hook: credentials-defer-legacy-ssh
+        if crate::fork::credentials::ssh_migration::deferred(self) { return; }
         let old_key = self.ssh_keyring_key();
         self.ssh_host = crate::ui::ssh_tunnel::join_server(&self.ssh_host, &self.ssh_user, self.ssh_port);
         self.ssh_user.clear();
@@ -738,15 +745,31 @@ fn spawn_event_forwarder(
     mut from_rx: mpsc::UnboundedReceiver<BackendEvent>,
     to_tx: mpsc::UnboundedSender<(String, BackendEvent)>,
 ) {
+    // fork-hook: event-queue-forward-context
+    let ctx = crate::fork::ui::event_queue::take_context();
     tokio::spawn(async move {
         while let Some(ev) = from_rx.recv().await {
             let _ = to_tx.send((prefix.clone(), ev));
+            // fork-hook: event-queue-forward
+            crate::fork::ui::event_queue::wake_forwarder(ctx.as_ref());
         }
     });
 }
 
+// fork-hook: event-queue-test-forwarder-cfg
+#[cfg(test)]
+// fork-hook: event-queue-test-forwarder
+pub(crate) fn spawn_event_forwarder_for_test(app: &mut WeeChatApp, prefix: &str, session: Option<crate::fork::matrix::upload::RelaySession>, rx: mpsc::UnboundedReceiver<BackendEvent>, ctx: &egui::Context) { spawn_event_forwarder(crate::fork::ui::event_queue::register(app, prefix, session, ctx), rx, app.shared_event_tx.clone()); }
 #[derive(Serialize, Deserialize)]
 pub struct AppSettings {
+    #[serde(default, deserialize_with = "crate::fork::session::deserialize_present")]
+    // fork-hook: settings-schema
+    pub fork: crate::fork::session::ForkSettings,
+    // fork-hook: settings-legacy-markers
+    #[serde(default, skip_serializing, deserialize_with = "crate::fork::session::deserialize_legacy_markers")]
+    pub(crate) read_markers: HashMap<String, crate::fork::session::SavedReadMarker>,
+    #[serde(default, skip_serializing)]
+    pub(crate) last_chat_buffer_name: Option<String>,
     #[serde(default)]
     pub backend_type: BackendType,
     #[serde(default)]
@@ -954,6 +977,10 @@ fn default_privatebin_expire() -> String { "1week".to_string() }
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            // fork-hook: settings-default
+            fork: Default::default(),
+            read_markers: Default::default(),
+            last_chat_buffer_name: None,
             host: "localhost".to_string(),
             port: "9001".to_string(),
             use_ssl: true,
@@ -1034,6 +1061,8 @@ impl Default for AppSettings {
 }
 
 pub struct WeeChatApp {
+    // fork-hook: app-state
+    pub(crate) fork: crate::fork::ForkState,
     // Multi-connection state
     pub(crate) connections: Vec<ConnectionHandle>,
     pub(crate) profiles: Vec<ConnectionProfile>,
@@ -1374,6 +1403,8 @@ pub(crate) struct RemoteCompletion {
 
 impl WeeChatApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        // fork-hook: edit-menu-install
+        crate::fork::ui::edit_menu::install(&cc.egui_ctx);
         let (shared_event_tx, event_rx) = mpsc::unbounded_channel::<(String, BackendEvent)>();
         let (image_tx, image_rx) = mpsc::unbounded_channel();
         let (preview_tx, preview_rx) = mpsc::unbounded_channel();
@@ -1383,8 +1414,11 @@ impl WeeChatApp {
         let (sysinfo_tx, sysinfo_rx) = mpsc::unbounded_channel::<(String, String)>();
         let (file_share_tx, file_share_rx) = mpsc::unbounded_channel::<Result<(String, String), String>>();
 
+        // fork-hook: settings-recovery-state
+        let mut settings_recovery = crate::fork::session::SettingsRecovery::default();
         let settings: AppSettings = if let Some(storage) = cc.storage {
-            eframe::get_value(storage, eframe::APP_KEY).unwrap_or_default()
+            // fork-hook: settings-load
+            crate::fork::session::read_settings(cc, storage, &mut settings_recovery)
         } else {
             AppSettings::default()
         };
@@ -1424,6 +1458,8 @@ impl WeeChatApp {
         };
 
         let mut app = Self {
+            // fork-hook: app-init
+            fork: crate::fork::ForkState::load(settings.fork, settings.read_markers, settings.last_chat_buffer_name, settings_recovery, cc.egui_ctx.clone()),
             connections: Vec::new(),
             profiles,
             shared_event_tx,
@@ -1632,12 +1668,16 @@ impl WeeChatApp {
             }
         }
 
+        // fork-hook: credentials-start-legacy-ssh
+        crate::fork::credentials::begin_ssh_migrations(&mut app, &cc.egui_ctx);
         // Trigger autoconnect for profiles that have the flag set and a saved password.
         let auto_profiles: Vec<ConnectionProfile> = app.profiles.iter()
             .filter(|p| p.auto_connect)
             .cloned()
             .collect();
         for profile in auto_profiles {
+            // fork-hook: credentials-start
+            if app.fork.credentials.begin(&profile, &cc.egui_ctx) { continue; }
             let mut keychain_error = None;
             let password = if profile.save_password {
                 match crate::ui::secure_storage::load_by_key_checked(&profile.keyring_host_key()) {
@@ -1676,6 +1716,8 @@ impl WeeChatApp {
     }
 
     /// Keychain entry for a Jirafeau password (`kind` = "upload" or "download"), per server.
+    // fork-hook: credentials-fileshare-key
+    pub(crate)
     fn jirafeau_keychain_key(kind: &str, base_url: &str) -> String {
         let url = crate::ui::fileshare::normalize_base_url(base_url).unwrap_or_else(|_| base_url.trim().to_string());
         format!("fileshare:jirafeau:{kind}:{url}")
@@ -1710,10 +1752,14 @@ impl WeeChatApp {
     /// Upload `path` (or, when None, a file picked from a dialog) and post the link to
     /// `buf_id` when done. Progress is shown above the input bar.
     pub(crate) fn start_upload(&mut self, buf_id: String, path: Option<std::path::PathBuf>) {
+        // fork-hook: attach-files
+        if crate::fork::ui::attach::start(self, &buf_id, path.as_slice()) == crate::fork::ui::composer::Intercept::Handled { return; }
         if self.file_share_progress.is_some() {
             return;
         }
         let jirafeau = if self.file_share_service == crate::ui::fileshare::FileShareService::Jirafeau {
+            // fork-hook: credentials-fileshare-upload
+            if !crate::fork::credentials::fileshare::ready_to_upload(self, &buf_id, &path) { return; }
             self.ensure_jirafeau_passwords_loaded();
             crate::ui::fileshare::JirafeauOptions {
                 base_url: self.jirafeau_url.clone(),
@@ -1730,6 +1776,12 @@ impl WeeChatApp {
         let duration = self.file_share_duration.clone();
         let service = self.file_share_service.clone();
         let tx = self.file_share_tx.clone();
+        // fork-hook: deferred-share-destination
+        let tx = crate::fork::ui::deferred::CompletionSender::new(self, tx, &self.fork.deferred.share_results, &buf_id);
+        // fork-hook: deferred-share-track-id
+        let share_id = buf_id.clone();
+        // fork-hook: deferred-share-task
+        let task =
         tokio::spawn(async move {
             let path = match path {
                 Some(p) => p,
@@ -1742,6 +1794,8 @@ impl WeeChatApp {
             let result = crate::ui::fileshare::upload(path, &service, &duration, &jirafeau, progress).await;
             let _ = tx.send(result.map(|url| (buf_id, url)));
         });
+        // fork-hook: deferred-share-track
+        crate::fork::ui::deferred::track_share(self, share_id, task);
     }
 
     /// A panel toggle in the toolbar: an icon, accent coloured while its panel is open.
@@ -1773,6 +1827,8 @@ impl WeeChatApp {
     /// Rebuild the `buffer_idx` map from `self.buffers`. Call after any
     /// push/retain/extend/sort/clear of `self.buffers`.
     pub(crate) fn rebuild_buffer_idx(&mut self) {
+        // fork-hook: sidebar-alias-buffer-index
+        self.fork.matrix.invalidate_aliases();
         self.buffer_idx.clear();
         self.buffer_idx.reserve(self.buffers.len());
         for (i, b) in self.buffers.iter().enumerate() {
@@ -1810,6 +1866,10 @@ impl WeeChatApp {
     }
 
     pub(crate) fn select_buffer(&mut self, id: String) {
+        // fork-hook: buffer-selection-user
+        let origin = crate::fork::ui::take_selection_origin(self);
+        // fork-hook: buffer-selection-target
+        let Some(id) = crate::fork::matrix::threads::main_buffer_target(self, id) else { return };
         if let Some(prev_id) = self.selected_buffer_id.clone() {
             // A channel list is the app's own: nothing to tell the server about it.
             let is_list = self.buffer_by_id(&prev_id).is_some_and(|b| b.kind == crate::ui::channel_list::KIND);
@@ -1834,9 +1894,15 @@ impl WeeChatApp {
         self.server_search = None;
         self.focus_input = true;
         self.selected_view_since = Some(std::time::Instant::now());
+        // fork-hook: chat-selection-activity
+        let clear_on_select = crate::fork::read_state::clear_on_select(self, &id);
+        // fork-hook: chat-selection-clear
+        if clear_on_select {
         if id != crate::ui::mentions::MENTIONS_ID {
             self.cleared_buffer_ids.insert(id.clone());
             self.mentions_seen_in(&id);
+        }
+        // fork-hook: chat-selection-clear-end
         }
         // Back where it was if it was scrolled up, else the newest lines.
         self.chat_view_start = match self.chat_positions.get(&id) {
@@ -1845,10 +1911,16 @@ impl WeeChatApp {
                 b.messages.len().checked_sub(INITIAL_LINES).map(|i| b.messages[i].id.clone())
             }),
         };
+        // fork-hook: chat-history-selection-start
+        crate::fork::ui::history::keep_selection_start(self, &id);
         let sync_read = self.syncs_read(&id);
         if let Some(buffer) = self.buffer_by_id_mut(&id) {
+            // fork-hook: chat-selection-save-activity
+            let activity = crate::fork::read_state::save_selection_activity(buffer, clear_on_select);
             buffer.activity = BufferActivity::None;
             buffer.unread_count = 0;
+            // fork-hook: chat-selection-restore-activity
+            crate::fork::read_state::restore_selection_activity(buffer, activity);
             if buffer.visit_start_marker_id.is_none() {
                 buffer.visit_start_marker_id = buffer.last_read_id.clone();
             }
@@ -1859,10 +1931,16 @@ impl WeeChatApp {
             let is_panel = crate::ui::fset::is_fset_buffer(&buffer.full_name)
                 || crate::ui::scripts::is_script_buffer(&buffer.full_name);
             let lines = if is_panel { MAX_STORED_LINES } else { INITIAL_LINES };
+            // fork-hook: chat-history-selection
+            let lines = crate::fork::ui::history::selection_lines(self, &id, lines);
             if let Some((client, raw_id)) = self.client_for_buffer(&id).filter(|_| !is_list) {
                 client.refresh_buffer(&raw_id);
+                // fork-hook: chat-history-skip-selection-fetch
+                if !self.fork.history.retaining(&id) && !crate::fork::ui::history::fetch_space_lines(self, &id, client, &raw_id) {
                 if !(is_panel && client.supports_completion()) {
                     client.fetch_lines(&raw_id, lines);
+                }
+                // fork-hook: chat-history-skip-selection-fetch-end
                 }
                 if fetch_nicks {
                     client.fetch_nicks(&raw_id);
@@ -1874,6 +1952,8 @@ impl WeeChatApp {
         }
         self.follow_in_weechat(&id);
         self.record_local_read(&id);
+        // fork-hook: buffer-selected
+        crate::fork::ui::buffer_selected(self, &id, origin);
     }
 
     /// The buffer's own choice on filtered lines, if it has made one.
@@ -1906,6 +1986,8 @@ impl WeeChatApp {
     /// chat view starts a little above the line so there is context, and the lines
     /// before that stay out of the view until "Load older messages".
     pub(crate) fn show_line(&mut self, buffer_id: String, line_id: String) {
+        // fork-hook: thread-mention-jump
+        if crate::fork::ui::side_panel::show_line(self, &buffer_id, &line_id) { return; }
         self.select_buffer(buffer_id.clone());
         let start = self.buffer_by_id(&buffer_id).and_then(|b| {
             let i = b.messages.iter().position(|l| l.id == line_id)?;
@@ -2068,6 +2150,10 @@ impl WeeChatApp {
     /// Start a connection for the given profile with the given password.
     pub(crate) fn do_connect(&mut self, profile: &ConnectionProfile, password: String, ctx: &egui::Context) {
         let prefix = profile.prefix();
+        // fork-hook: credentials-cancel-connect
+        self.fork.credentials.cancel(&prefix);
+        // fork-hook: session-new-profile-connection
+        self.fork.selection_restore.connected_by_profile(&prefix);
         // Remove any stale handle with same prefix
         self.connections.retain(|c| c.prefix != prefix);
 
@@ -2087,6 +2173,8 @@ impl WeeChatApp {
             .or_else(|| if profile.ssh_save_password {
                 crate::ui::secure_storage::load_by_key(&profile.ssh_keyring_key())
             } else { None });
+        // fork-hook: credentials-saved-ssh
+        let ssh_secret = ssh_secret.filter(|secret| !secret.is_empty());
 
         let mut ssh_tunnel_log: Option<String> = None;
         let mut ssh_tunnel_error: Option<String> = None;
@@ -2200,7 +2288,11 @@ impl WeeChatApp {
             client.connect();
         }
 
+        // fork-hook: event-queue-context
+        { let prefix = crate::fork::ui::event_queue::register(self, &prefix, client.relay_event_session().cloned(), ctx);
         spawn_event_forwarder(prefix.clone(), per_conn_rx, self.shared_event_tx.clone());
+        // fork-hook: event-queue-context-end
+        }
 
         let mut conn = ConnectionHandle {
             prefix: prefix.clone(),
@@ -2268,10 +2360,16 @@ impl eframe::App for WeeChatApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        // fork-hook: settings-save-guard
+        if self.fork.settings_recovery.saving_disabled() { return; }
         if let Some(id) = self.selected_buffer_id.clone() {
             self.record_local_read(&id);
         }
         let settings = AppSettings {
+            // fork-hook: settings-save
+            fork: self.fork.session.saved(),
+            read_markers: Default::default(),
+            last_chat_buffer_name: None,
             backend_type: BackendType::default(),
             host: String::new(),
             port: String::new(),
@@ -2372,9 +2470,17 @@ impl eframe::App for WeeChatApp {
             crate::ui::notify::init();
         }
 
+        // fork-hook: session-queued-composer-input
+        crate::fork::session::cancel_restore_on_queued_input(self, ctx);
+        let mut applied_events = false;
         while let Ok((prefix, event)) = self.event_rx.try_recv() {
+            applied_events = true;
+            // fork-hook: relay-event-dispatch
+            let Some(prefix) = crate::fork::ui::event_queue::event_prefix(self, prefix, &event) else { continue };
             self.handle_event(&prefix, event);
         }
+        // fork-hook: frame-tick
+        crate::fork::ui::after_event_drain(ctx, applied_events, self.ctx_menu_state.is_some(), self, |app| app.ctx_menu_state = None);
 
         // Drain the wallpaper-watcher thread; update override when a new theme arrives.
         if let Some(rx) = &self.wallpaper_rx {
@@ -2477,6 +2583,8 @@ impl eframe::App for WeeChatApp {
 
         // /np drain: send the formatted now-playing message, or show why there is none.
         while let Ok(result) = self.np_rx.try_recv() {
+            // fork-hook: deferred-np-finish
+            if !crate::fork::ui::deferred::np_ready(self) { continue; }
             match result {
                 Ok((buf_id, np_text)) => {
                     if let Some((client, raw_id)) = self.client_for_buffer(&buf_id) {
@@ -2489,6 +2597,8 @@ impl eframe::App for WeeChatApp {
 
         // /sysinfo drain: send to the active buffer as a regular message.
         while let Ok((buf_id, text)) = self.sysinfo_rx.try_recv() {
+            // fork-hook: deferred-sysinfo-finish
+            if !crate::fork::ui::deferred::sysinfo_ready(self) { continue; }
             if let Some((client, raw_id)) = self.client_for_buffer(&buf_id) {
                 client.send_message(&raw_id, &text);
             }
@@ -2496,6 +2606,8 @@ impl eframe::App for WeeChatApp {
 
         // File share drain: on success send URL; on error show toast (empty = silent cancel).
         while let Ok(result) = self.file_share_rx.try_recv() {
+            // fork-hook: deferred-share-finish
+            if !crate::fork::ui::deferred::share_ready(self) { continue; }
             self.file_share_uploading = false;
             self.file_share_progress = None;
             self.remove_paste_upload();
@@ -2514,6 +2626,8 @@ impl eframe::App for WeeChatApp {
 
         // Drag-and-drop file upload
         let dropped_files = ctx.input(|i| i.raw.dropped_files.clone());
+        // fork-hook: attach-drop-rejection
+        let dropped_files = crate::fork::ui::attach::unclaimed_drop(self, ctx, dropped_files);
         if !dropped_files.is_empty() && !self.file_share_uploading {
             if let Some(path) = dropped_files.into_iter().map(|f| f.path().to_path_buf()).next() {
                 if let Some(buf_id) = self.selected_buffer_id.clone() {
@@ -2536,6 +2650,8 @@ impl eframe::App for WeeChatApp {
         let mut open_connections_shortcut = false;
         let quick_switcher_open = self.quick_switcher.open;
 
+        // fork-hook: composer-thread-picker-keys
+        crate::fork::ui::composer::take_thread_picker_keys(self, ctx);
         ctx.input_mut(|i| {
             if i.consume_key(Modifiers::NONE, Key::Tab) {
                 tab_pressed = true;
@@ -2814,18 +2930,27 @@ impl eframe::App for WeeChatApp {
             });
         }
 
-        if self.show_buffers {
+        // fork-hook: chat-panel-budget
+        let panel_budget = crate::fork::ui::panels::budget(self, root_ui);
+        // fork-hook: buffers-panel-visible
+        if panel_budget.buffers_visible(self.show_buffers, &self.fork.panel_visibility) {
+            // fork-hook: buffers-auto-width
+            let preferred = self.buffers_width;
             if self.buffers_width == 0.0 {
                 let buf_font_id = FontId::new(self.font_size, crate::ui::fonts::chat_family());
                 let char_w = ctx.fonts_mut(|f| f.glyph_width(&buf_font_id, 'W'));
                 self.buffers_width = char_w * 20.0 + 20.0;
             }
+            // fork-hook: buffers-restore-width
+            self.buffers_width = preferred;
             let buffers_max_w = (ctx.content_rect().width() * 0.40).max(80.0);
             let buffers_resp = egui::Panel::left("buffers_panel")
                 .resizable(true)
                 .default_size(self.buffers_width)
                 .min_size(80.0)
                 .max_size(buffers_max_w)
+                // fork-hook: buffers-panel-size
+                .exact_size(crate::fork::ui::sidebar::panel(self, root_ui, &panel_budget, buffers_max_w)).resizable(false)
                 .frame(Frame::NONE.fill(bg_color).inner_margin(Margin::same(10)))
                 .show(root_ui, |ui| {
                     ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
@@ -2867,6 +2992,8 @@ impl eframe::App for WeeChatApp {
                         }
                         let mut last_conn_prefix: Option<String> = None;
                         for buffer in &self.buffers {
+                            // fork-hook: sidebar-visible
+                            if !crate::fork::ui::sidebar::visible(self, buffer) { continue; }
                             // Mentions and the channel list show what WeeChat's highmon and /list buffers would.
                             if (buffer.hidden && !self.show_hidden_buffers) || shown_elsewhere(buffer) {
                                 continue;
@@ -2919,7 +3046,8 @@ impl eframe::App for WeeChatApp {
                                 // Server/core headers always use accent colour
                                 (Color32::TRANSPARENT, accent_color)
                             } else {
-                                match buffer.activity {
+                                // fork-hook: sidebar-upgrade-activity
+                                match crate::fork::ui::sidebar::activity(self, buffer) {
                                     BufferActivity::Highlight => (Color32::from_rgb(150, 50, 50).linear_multiply(0.3), Color32::from_rgb(255, 100, 100)),
                                     BufferActivity::Message   => (Color32::TRANSPARENT, text_primary),
                                     BufferActivity::Metadata  => (Color32::TRANSPARENT, text_secondary),
@@ -2973,6 +3101,8 @@ impl eframe::App for WeeChatApp {
                                 } else {
                                     buffer.name.clone()
                                 };
+                                // fork-hook: sidebar-row-label
+                                let name = crate::fork::ui::sidebar::row_name(self, buffer, name);
                                 // Root buffers (server + core) use compact header styling.
                                 let label = if is_root {
                                     egui::RichText::new(name.to_uppercase()).color(fg).strong().size(10.0)
@@ -2983,6 +3113,10 @@ impl eframe::App for WeeChatApp {
                                 }.family(crate::ui::fonts::chat_family());
                                 let unread       = if is_muted || is_root { 0 } else { buffer.unread_count };
                                 let buf_activity = buffer.activity;
+                                // fork-hook: sidebar-upgrade-unread
+                                let unread = crate::fork::ui::sidebar::badge_unread(self, buffer, is_muted || is_root, unread);
+                                // fork-hook: sidebar-upgrade-badge-activity
+                                let buf_activity = crate::fork::ui::sidebar::badge_activity(self, buffer, buf_activity);
 
                                 let mut row_ui = ui.new_child(
                                     egui::UiBuilder::new()
@@ -3012,6 +3146,8 @@ impl eframe::App for WeeChatApp {
                                 // selectable(false) prevents Label from grabbing clicks
                                 // that belong to the row interact registered below.
                                 row_ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    // fork-hook: sidebar-leading
+                                    crate::fork::ui::sidebar::leading(self, ui, buffer);
                                     ui.add(Label::new(label).truncate().selectable(false));
                                 });
                             }
@@ -3030,6 +3166,8 @@ impl eframe::App for WeeChatApp {
                             // Register row interaction first (lower hit-test priority than chevron).
                             let row_id = egui::Id::unique("buf_row").with(&buffer.id);
                             let resp   = ui.interact(row_interact_rect, row_id, egui::Sense::click_and_drag());
+                            // fork-hook: sidebar-reveal-selection
+                            crate::fork::ui::sidebar::reveal_selection(&mut self.fork.selection_restore, ui, is_selected, &resp);
 
                             // Chevron collapse toggle — registered after row so it wins the hit-test
                             // when the pointer is inside the (non-overlapping) chevron rect.
@@ -3224,6 +3362,8 @@ impl eframe::App for WeeChatApp {
                 });
             let w = buffers_resp.response.rect.width();
             if w >= 80.0 { self.buffers_width = w; }
+            // fork-hook: buffers-panel-resize
+            self.buffers_width = crate::fork::ui::panels::Side::Buffers.resized(root_ui, buffers_resp.response.rect, preferred);
         }
 
         if let Some(id) = next_selected_buffer_id {
@@ -3322,6 +3462,8 @@ impl eframe::App for WeeChatApp {
         let current_buffer_messages = current_buf.map(|b| std::sync::Arc::clone(&b.messages));
         let _current_buffer_last_read_id = current_buf.and_then(|b| b.last_read_id.clone());
         let current_buffer_visit_marker_id = current_buf.and_then(|b| b.visit_start_marker_id.clone());
+        // fork-hook: chat-visit-boundary
+        let visit_boundary = crate::fork::timeline::visit_boundary(self, current_buffer_id.as_deref());
         let current_buffer_topic = current_buf.map(|b| b.topic.clone()).unwrap_or_default();
         let current_buffer_modes = current_buf.filter(|_| self.show_channel_modes).map(|b| b.modes.clone()).unwrap_or_default();
         let current_buffer_kind = current_buf.map(|b| b.kind.clone()).unwrap_or_default();
@@ -3339,6 +3481,8 @@ impl eframe::App for WeeChatApp {
 
         // Chat content (messages, nick list, input) uses the chat font stack.
         let font_id = FontId::new(self.font_size, crate::ui::fonts::chat_family());
+        // fork-hook: matrix-chat-font-family
+        let font_id = crate::fork::ui::text::matrix_chat_font(current_buf, font_id);
 
         let any_connected = self.is_any_connected();
 
@@ -3360,7 +3504,11 @@ impl eframe::App for WeeChatApp {
             }
             _ => None,
         };
+        // fork-hook: nicklist-panel-visible
+        let current_buf_has_nicklist = panel_budget.nicklist_visible(current_buf_has_nicklist && self.show_nicklist && any_connected && current_buffer_id.is_some(), root_ui.available_width(), &self.fork.panel_visibility);
         if self.show_nicklist && current_buf_has_nicklist && any_connected && current_buffer_id.is_some() {
+            // fork-hook: nicklist-preferred-width
+            let preferred = self.nicklist_width;
             if self.nicklist_width < 80.0 {
                 self.nicklist_width = 180.0;
             }
@@ -3379,6 +3527,8 @@ impl eframe::App for WeeChatApp {
                 .default_size(self.nicklist_width)
                 .min_size(80.0)
                 .max_size(nicks_max_w)
+                // fork-hook: nicklist-panel-size
+                .exact_size(panel_budget.nicklist_width(root_ui.available_width(), self.nicklist_width, nicks_max_w)).resizable(false)
                 .frame(Frame::NONE.fill(bg_color).inner_margin(Margin::same(10)))
                 .show(root_ui, |ui| {
                     ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
@@ -3448,8 +3598,18 @@ impl eframe::App for WeeChatApp {
                                         job.append(&s.text, 0.0, fmt);
                                     }
 
+                                    // fork-hook: nicklist-label
+                                    let label_res = if let Some(label) = crate::fork::ui::nicklist::label(self, ui, current_buffer_id.as_deref(), nick, &mut job) { label } else {
                                     let label_res = ui.add(Label::new(job).truncate().sense(egui::Sense::click()));
+                                    // fork-hook: nicklist-label-fallback
+                                    label_res
+                                    // fork-hook: nicklist-label-end
+                                    };
+                                    // fork-hook: nicklist-label-response
+                                    crate::fork::ui::nicklist::label_response(self, ui, current_buffer_id.as_deref(), nick, &label_res);
                                     label_res.context_menu(|ui| {
+                                        // fork-hook: nicklist-menu
+                                        if crate::fork::ui::nicklist::menu_items(self, ui, current_buffer_id.as_deref(), nick) { return; }
                                         let name = &nick.name;
                                         if ui.button(format!("Query {}", name)).clicked() {
                                             self.send_command(&format!("/query {}", name));
@@ -3522,6 +3682,8 @@ impl eframe::App for WeeChatApp {
                         });
                 });
             self.nicklist_width = nicks_resp.response.rect.width();
+            // fork-hook: nicklist-panel-resize
+            self.nicklist_width = crate::fork::ui::panels::Side::Nicklist.resized(root_ui, nicks_resp.response.rect, preferred);
         }
 
         // fset and the script manager have their own controls, and highmon is
@@ -3543,6 +3705,8 @@ impl eframe::App for WeeChatApp {
             egui::Panel::bottom("input_panel")
                 .frame(Frame::NONE.fill(bg_color).inner_margin(Margin::symmetric(16, 10)))
                 .show(root_ui, |ui| {
+                    // fork-hook: composer-strip
+                    crate::fork::ui::composer::strip(self, ui, current_buffer_id.as_deref());
                     // Upload progress: name, bar with percentage/size, and Cancel.
                     if let Some(progress) = self.file_share_progress.clone() {
                         let total = progress.total();
@@ -3613,7 +3777,11 @@ impl eframe::App for WeeChatApp {
                             egui::Button::new(attach_label).frame(false),
                         ).on_hover_text("Upload a file (or drag & drop onto window)").clicked() {
                             if let Some(buf_id) = self.selected_buffer_id.clone() {
+                                // fork-hook: upgrade-attachment-picker
+                                if !crate::fork::ui::attach::claim_picker(self, ctx) {
                                 self.start_upload(buf_id, None);
+                                // fork-hook: upgrade-attachment-picker-end
+                                }
                             }
                         }
 
@@ -3647,12 +3815,23 @@ impl eframe::App for WeeChatApp {
                             };
                             // A paste of several lines asks first, instead of being joined into one.
                             let input_id = crate::ui::input::input_id();
+                            // fork-hook: upgrade-composer-id
+                            let (input_id, addressed_paste) = crate::fork::ui::composer::before_paste(self, ctx, input_id);
+                            // fork-hook: composer-paste
+                            if crate::fork::ui::composer::paste_focused(self, ctx, input_id, ctx.memory(|m| m.has_focus(input_id))) {
                             if ctx.memory(|m| m.has_focus(input_id)) && self.pending_paste.is_none() {
                                 if let (Some(text), Some(buffer_id)) = (crate::ui::paste::take_multiline_paste(ctx), self.selected_buffer_id.clone()) {
                                     self.ask_about_paste(buffer_id, text);
                                 }
                             }
-                            let mut text_edit = egui::TextEdit::singleline(&mut self.input_text)
+                            // fork-hook: composer-paste-end
+                            }
+                            // fork-hook: composer-addressed-paste-finish
+                            let fork_enter = crate::fork::ui::composer::after_paste(self, ctx, input_id, addressed_paste);
+                            // fork-hook: composer-edit-buffer
+                            let (reply, mut input_buffer) = crate::fork::ui::composer::text_buffer(&mut self.input_text, &mut self.fork, self.selected_buffer_id.as_deref(), ctx, input_id);
+                            // fork-hook: composer-text-edit
+                            let mut text_edit = crate::fork::ui::composer::room_editor(&mut input_buffer, reply)
                                 .id(input_id)
                                 .hint_text(hint)
                                 .font(font_id.clone())
@@ -3663,7 +3842,13 @@ impl eframe::App for WeeChatApp {
                                 text_edit = text_edit.layouter(&mut spell_layouter);
                             }
 
+                            // fork-hook: composer-edit-output
+                            let mut edit = None;
+                            // fork-hook: composer-edit-menu
+                            let text_edit = crate::fork::ui::composer::capture_room_editor(text_edit, input_id, &mut edit);
                             let res = ui.add(text_edit);
+                            // fork-hook: composer-edit-result
+                            let edit = edit.expect("the composer was shown");
                             self.apply_remote_completion(ctx);
 
                             if self.focus_input {
@@ -3671,7 +3856,17 @@ impl eframe::App for WeeChatApp {
                                 self.focus_input = false;
                             }
 
+                            // fork-hook: composer-enter-result
+                            let enter_pressed = fork_enter || (res.lost_focus() && ctx.input(|i| i.key_pressed(Key::Enter)));
+                            let escape_pressed = (res.has_focus() || res.lost_focus()) && ctx.input(|i| i.key_pressed(Key::Escape));
+                            // fork-hook: composer-input-keys
+                            let keys = crate::fork::ui::composer::EditKeys { tab: tab_pressed, history_up, history_down, enter: enter_pressed, escape: escape_pressed };
+                            // fork-hook: composer-edit
+                            let claimed = crate::fork::ui::composer::after_editor(self, ui, current_buffer_id.as_deref(), &edit, keys);
+
                             if res.has_focus() {
+                                // fork-hook: composer-unclaimed-navigation
+                                let (tab_pressed, history_up, history_down) = claimed.unclaimed_navigation(keys);
                                 if tab_pressed {
                                     self.perform_completion(ctx, res.id);
                                     res.request_focus();
@@ -3683,14 +3878,20 @@ impl eframe::App for WeeChatApp {
                                     res.request_focus();
                                 } else {
                                     let any_other_key = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. })));
+                                    // fork-hook: composer-ignore-picker-navigation
+                                    let any_other_key = any_other_key && !keys.navigation_pressed();
                                     if any_other_key && !tab_pressed && !history_up && !history_down {
                                         self.completion = None;
+                                        // fork-hook: composer-keep-pending
+                                        if !crate::fork::ui::command_picker::has_pending(self) {
                                         self.remote_completion = None;
+                                        // fork-hook: composer-keep-pending-end
+                                        }
                                     }
                                 }
                             }
 
-                            if ui.add(egui::Button::new(egui::RichText::new("Send").color(Color32::WHITE).strong()).fill(accent_color).min_size(Vec2::new(60.0, 0.0))).clicked() || (res.lost_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter))) {
+                            if ui.add(egui::Button::new(egui::RichText::new("Send").color(Color32::WHITE).strong()).fill(accent_color).min_size(Vec2::new(60.0, 0.0))).clicked() || (enter_pressed && claimed.enter == crate::fork::ui::composer::Intercept::Pass) {
                                 self.send_current_message();
                                 res.request_focus();
                             }
@@ -3700,6 +3901,9 @@ impl eframe::App for WeeChatApp {
         }
 
         // Collect pending connect/disconnect actions from the connection panel
+
+        // fork-hook: chat-side-panel
+        let stacked = crate::fork::ui::side_panel::before_chat(self, root_ui, &panel_budget);
 
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(bg_color).inner_margin(Margin::same(0)))
@@ -3834,6 +4038,8 @@ impl eframe::App for WeeChatApp {
                                     let buttons_w = if can_search_server { 250.0 } else { 40.0 };
                                     let res = ui.add(egui::TextEdit::singleline(&mut self.search_text)
                                         .hint_text(if can_search_server { "Search scrollback — Enter searches the server" } else { "Search scrollback..." })
+                                        // fork-hook: search-edit-menu
+                                        .with_edit_menu()
                                         .desired_width((ui.available_width() - buttons_w).max(80.0)));
                                     let enter = res.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                                     if can_search_server {
@@ -3860,10 +4066,15 @@ impl eframe::App for WeeChatApp {
                         ui.separator();
                     }
 
+                    // fork-hook: upgrade-banner
+                    crate::fork::matrix::upgrades::banner(self, ui);
+
                     // fset's title is its terminal key help; the panel has its own toolbar.
                     // Lines the filters hide, or show because the buffer says so.
                     let filtered_count = current_buffer_messages.as_ref().map_or(0, |m| m.iter().filter(|l| !l.displayed).count());
                     let showing_filtered = current_buffer_id.as_deref().is_some_and(|id| self.shows_filtered(id));
+                    // fork-hook: matrix-alias-title
+                    crate::fork::ui::sidebar::show_title(self, ui, current_buffer_id.as_deref(), self.show_titlebar && !is_fset_buffer && !is_script_panel);
                     if self.show_titlebar && !is_fset_buffer && !is_script_panel && (!current_buffer_topic.is_empty() || !current_buffer_modes.is_empty() || filtered_count > 0) {
                         // One line's height and a hairline under it: no box, no separator gap.
                         let topic_frame = Frame::NONE
@@ -3875,7 +4086,8 @@ impl eframe::App for WeeChatApp {
                                 if filtered_count > 0 {
                                     ui.set_max_width(ui.available_width() - 130.0);
                                 }
-                                ui.horizontal_wrapped(|ui| {
+                                // fork-hook: chat-topic-filter-reservation
+                                crate::fork::ui::panels::topic_row(ui, filtered_count, |ui| {
                                     if !current_buffer_modes.is_empty() {
                                         ui.label(egui::RichText::new(format!("[{}]", current_buffer_modes)).color(accent_color).small());
                                     }
@@ -3967,6 +4179,8 @@ impl eframe::App for WeeChatApp {
                             .unwrap_or_else(|| messages.len().saturating_sub(INITIAL_LINES)),
                         _ => 0,
                     };
+                    // fork-hook: chat-archived-upgrade-start
+                    let chat_start = crate::fork::matrix::upgrades::chat_start(self, current_buffer_id.as_deref(), chat_start);
                     let mut show_older_in_memory = false;
                     let show_filtered_here = current_buffer_id.as_deref().is_some_and(|id| self.shows_filtered(id));
 
@@ -3977,7 +4191,11 @@ impl eframe::App for WeeChatApp {
                     // buffer's offset into the next, which then opened scrolled up.
                     let chat_scroll = ScrollArea::vertical()
                         .id_salt(("chat", current_buffer_id.clone().unwrap_or_default()))
+                        // fork-hook: chat-history-scroll-animation
+                        .animated(!crate::fork::matrix::history::restoring_viewport(self, current_buffer_id.as_deref()))
                         .stick_to_bottom(true)
+                        // fork-hook: chat-space-scroll-start
+                        .stick_to_bottom(crate::fork::ui::history::stick_to_bottom(self, current_buffer_id.as_deref(), true))
                         .auto_shrink([false, false])
                         .horizontal_scroll_offset(0.0)
                         .show(ui, |ui| {
@@ -3990,6 +4208,8 @@ impl eframe::App for WeeChatApp {
                         ui.spacing_mut().item_spacing.y = self.sp(1.0);
                         Frame::NONE.inner_margin(Margin::same(16)).show(ui, |ui| {
                             if let (Some(buf_id), Some(messages)) = (current_buffer_id.as_ref(), current_buffer_messages.as_ref()) {
+                                // fork-hook: chat-load-older-status
+                                if crate::fork::ui::history::status(self, ui, buf_id) == crate::fork::ui::composer::Intercept::Pass {
                                 if chat_start > 0 || messages.len() >= INITIAL_LINES {
                                     ui.add_space(4.0);
                                     ui.horizontal(|ui| {
@@ -4012,8 +4232,14 @@ impl eframe::App for WeeChatApp {
                                     });
                                     ui.add_space(4.0);
                                 }
+                                // fork-hook: chat-load-older-status-end
+                                }
                             }
 
+                            // fork-hook: chat-read-view
+                            crate::fork::read_state::begin_chat_view(self, ctx);
+                            // fork-hook: chat-archived-upgrade-history
+                            let mut previous_day = crate::fork::matrix::upgrades::show_archive(self, ui, current_buffer_id.as_deref(), chat_start, &font_id, stacked, accent_color);
                             if let Some(messages) = &current_buffer_messages {
                                 let mut marker_shown = false;
                                 // Previous line actually shown, for grouping consecutive messages from one nick.
@@ -4039,18 +4265,32 @@ impl eframe::App for WeeChatApp {
                                     self.divider_held = None;
                                     false
                                 };
+                                // fork-hook: chat-row-projection
+                                let (row_scope, reply_rows) = crate::fork::ui::row::before_rows(self, current_buffer_id.as_deref(), messages, chat_start, show_filtered_here, search_query.as_deref());
+                                // fork-hook: message-span-scope
+                                let matrix_emoji = crate::fork::ui::text::buffer_emoji_enabled(self, current_buffer_id.as_deref());
+                                // fork-hook: chat-visit-index
+                                let mut row_indices = chat_start..;
                                 for line in messages.iter().skip(chat_start) {
+                                    // fork-hook: chat-visit-next-index
+                                    let index = row_indices.next().expect("retained row index");
                                     if !show_filtered_here && !line.displayed { continue; }
 
                                     if let Some(q) = &search_query {
                                         if !line.plain_prefix_lower.contains(q) && !line.plain_message_lower.contains(q) { continue; }
                                     }
 
+                                    // fork-hook: chat-row-skip-context
+                                    if reply_rows.hides(line) { continue; }
                                     let past_visit_marker = current_buffer_visit_marker_id.as_ref().map(|vid| {
                                         let lid = line.id.parse::<i64>().unwrap_or(0);
                                         let vid = vid.parse::<i64>().unwrap_or(0);
                                         lid > vid
                                     }).unwrap_or(false);
+                                    // fork-hook: chat-visit-position
+                                    let past_visit_marker = crate::fork::timeline::past_visit_marker(visit_boundary, index, past_visit_marker);
+                                    // fork-hook: chat-day-separator
+                                    crate::fork::ui::days::show_room(ui, row_scope.chat, &mut previous_day, line);
                                     if !marker_shown && past_visit_marker && !divider_expired {
                                         let elapsed = view_elapsed;
                                         // Orange when the divider first appears, red once it has
@@ -4096,6 +4336,10 @@ impl eframe::App for WeeChatApp {
                                     }
 
                                     let msg_sections = &line.parsed_message;
+                                    // fork-hook: message-graphemes-across-ansi
+                                    let sections = crate::fork::ui::text::message_sections(msg_sections, matrix_emoji);
+                                    // fork-hook: message-grapheme-sections
+                                    let msg_sections = sections.as_ref();
 
                                     let image_urls_in_line: Vec<String> = if self.show_inline_images {
                                         msg_sections.iter()
@@ -4122,8 +4366,12 @@ impl eframe::App for WeeChatApp {
                                     } else {
                                         Color32::TRANSPARENT
                                     };
+                                    // fork-hook: chat-row-attention-begin
+                                    let (row_bg, attention) = row_scope.attention(self, ui, line, accent_color, row_bg);
                                     // The line a click in Mentions jumped to, fading out.
                                     let jump_fade = self.jump_to_line.as_ref()
+                                        // fork-hook: chat-row-jump-highlight
+                                        .map(|(id, since, scrolled)| (reply_rows.anchor_for(id), since, scrolled))
                                         .filter(|(id, _, _)| *id == line.id)
                                         .map(|(_, since, _)| 1.0 - since.elapsed().as_secs_f32() / JUMP_MARK_SECS)
                                         .filter(|f| *f > 0.0);
@@ -4135,7 +4383,11 @@ impl eframe::App for WeeChatApp {
                                         None => row_bg,
                                     };
                                     let grouped = self.group_messages && continues_group(prev_shown, line);
+                                    // fork-hook: chat-row-group-authors
+                                    let grouped = crate::fork::ui::row::group(self, row_scope.matrix_id(), prev_shown, line, grouped);
                                     prev_shown = Some(line);
+                                    // fork-hook: chat-row-group-predecessor
+                                    prev_shown = crate::fork::ui::row::grouping_predecessor(&reply_rows, prev_shown);
                                     // Grouped rows reserve the timestamp and nick columns as empty space of
                                     // the same size (nothing to select or copy); the timestamp shows on hover.
                                     let mut hidden_timestamp: Option<(Rect, String)> = None;
@@ -4144,12 +4396,21 @@ impl eframe::App for WeeChatApp {
                                     // Padding above and below a row only grows past Normal, where Compact
                                     // already has the least text can have.
                                     let row_pad = ((self.density - 1.0).max(0.0) * 8.0).round() as i8;
+                                    // fork-hook: chat-row-replace
+                                    let replacement = crate::fork::ui::row::replace(self, ui, current_buffer_id.as_deref(), line, &reply_rows);
+                                    // fork-hook: chat-row-replace-slot
+                                    let row_resp = if let Some(response) = replacement { response } else {
                                     let row_resp = Frame::NONE
                                         .fill(row_bg)
                                         .corner_radius(CornerRadius::same(3))
                                         .inner_margin(Margin::symmetric(0, row_pad))
+                                        // fork-hook: chat-row-attention-margin
+                                        .with_attention_margin(&attention)
                                         .show(ui, |ui| {
-                                    ui.with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
+                                    // fork-hook: chat-row-layout
+                                    ui.with_layout(crate::fork::ui::panels::message_layout(egui::Layout::left_to_right(egui::Align::TOP), stacked), |ui| {
+                                        // fork-hook: chat-row-metadata
+                                        crate::fork::ui::panels::row_metadata(ui, |ui| {
                                         ui.spacing_mut().item_spacing.x = 6.0;
                                         if self.show_timestamps {
                                             let ts = line.timestamp.with_timezone(&chrono::Local).format("%H:%M:%S").to_string();
@@ -4181,9 +4442,13 @@ impl eframe::App for WeeChatApp {
                                         } else {
                                             f32::INFINITY
                                         };
+                                        // fork-hook: chat-row-author-cap
+                                        let (measured_w, cap_px) = crate::fork::ui::row::measure_author(self, ui, row_scope.matrix_id(), line, nick_mode.map(|mode| (mode, nick_mode_style(mode))), &font_id, &render_theme, measured_w, cap_px, stacked);
                                         let entry = self.prefix_col_widths.entry(current_buffer_id.clone().unwrap_or_default()).or_insert(0.0);
                                         *entry = entry.max(measured_w).min(cap_px);
                                         let col_width = *entry;
+                                        // fork-hook: chat-row-prefix-width
+                                        let col_width = crate::fork::ui::panels::prefix_width(ui, col_width, stacked);
 
                                         ui.allocate_ui_with_layout(
                                             egui::vec2(col_width, ui.text_style_height(&TextStyle::Body)),
@@ -4196,10 +4461,13 @@ impl eframe::App for WeeChatApp {
                                                 for s in prefix_sections {
                                                     prefix_job.append(&s.text, 0.0, s.style.to_format(font_id.clone(), &render_theme));
                                                 }
+                                                // fork-hook: chat-row-measured-author
+                                                let measured_w = crate::fork::ui::panels::author_width(measured_w, col_width, stacked);
                                                 if grouped {
                                                     ui.allocate_exact_size(egui::vec2(measured_w, ui.text_style_height(&TextStyle::Body)), egui::Sense::hover());
                                                 } else {
-                                                    ui.add(Label::new(prefix_job).extend());
+                                                    // fork-hook: chat-row-author
+                                                    crate::fork::ui::row::show_author(self, ui, &row_scope, line, prefix_job, stacked, measured_w, col_width, cap_px, |job| Label::new(job).extend());
                                                 }
                                             }
                                         );
@@ -4207,9 +4475,13 @@ impl eframe::App for WeeChatApp {
                                             ui.add(Label::new(egui::RichText::new(&self.prefix_suffix).font(font_id.clone()).color(text_muted)).selectable(!grouped));
                                         }
 
+                                        });
+
                                         let msg_col_width = ui.available_width();
                                         ui.vertical(|ui| {
                                             ui.set_min_width(msg_col_width);
+                                            // fork-hook: chat-row-reply-card
+                                            crate::fork::ui::row::reply_before_body(self, ui, current_buffer_id.as_deref(), &reply_rows, line);
                                             // Like `horizontal_wrapped`, but top-aligned and starting one text line
                                             // tall: `horizontal_wrapped` centers items in an interact_size.y-tall
                                             // row, which drops the text below the timestamp and prefix columns.
@@ -4222,6 +4494,8 @@ impl eframe::App for WeeChatApp {
                                                     job.append(&s.text, 0.0, s.style.to_format(font_id.clone(), &render_theme));
                                                 }
                                                 job.wrap.max_width = f32::INFINITY;
+                                                // fork-hook: chat-row-art-layout
+                                                let job = crate::fork::ui::row::art_layout(ui, row_scope.matrix_id().filter(|_| current_buffer_kind == "private"), job);
                                                 egui::ScrollArea::horizontal()
                                                     .id_salt(("art", &line.id))
                                                     .auto_shrink([false, true])
@@ -4243,7 +4517,8 @@ impl eframe::App for WeeChatApp {
                                                         link_format.underline = egui::Stroke::new(1.0, ui.visuals().hyperlink_color);
                                                         let mut job = egui::text::LayoutJob::default();
                                                         job.append(&s.text, 0.0, link_format);
-                                                        let link_resp = ui.add(egui::Label::new(job).sense(egui::Sense::hover()));
+                                                        // fork-hook: parsed-link-layout
+                                                        let (link_resp, link_rows) = crate::fork::ui::link_click::layout(ui, egui::Label::new(job).sense(egui::Sense::hover()));
                                                         if link_resp.hovered() {
                                                             ui.ctx().output_mut(|o| o.cursor_icon = egui::CursorIcon::PointingHand);
                                                             row_hovered_url = Some(url.clone());
@@ -4255,6 +4530,8 @@ impl eframe::App for WeeChatApp {
                                                         // not under a menu or a dialog.
                                                         let click_at = ui.input(|i| i.pointer.interact_pos()
                                                             .filter(|p| i.pointer.primary_clicked() && link_rect.contains(*p)));
+                                                        // fork-hook: parsed-link-click
+                                                        let click_at = click_at.filter(|point| crate::fork::ui::link_click::claim(&link_resp, Some(*point), &link_rows));
                                                         if click_at.is_some_and(|p| ui.ctx().layer_id_at(p) == Some(ui.layer_id())) {
                                                             ui.ctx().open_url(egui::OpenUrl::new_tab(url_for_click));
                                                         }
@@ -4307,18 +4584,25 @@ impl eframe::App for WeeChatApp {
                                                     } else if !self.emoji_rendering {
                                                         let mut job = LayoutJob::default();
                                                         job.append(&s.text, 0.0, s.style.to_format(font_id.clone(), &render_theme));
+                                                        // fork-hook: message-text-wrap
+                                                        let job = crate::fork::ui::text::body_wrap_job(ui, job);
                                                         ui.add(Label::new(job).wrap());
                                                     } else {
                                                         let emoji_size = font_id.size + 2.0;
-                                                        for span in crate::ui::emoji::split_emoji(&s.text) {
+                                                        // fork-hook: message-emoji-spans
+                                                        for span in crate::fork::ui::text::render_spans(&s.text, matrix_emoji) {
                                                             match span {
                                                                 crate::ui::emoji::TextSpan::Text(t) => {
                                                                     let mut job = LayoutJob::default();
                                                                     job.append(&t, 0.0, s.style.to_format(font_id.clone(), &render_theme));
+                                                                    // fork-hook: message-emoji-text-wrap
+                                                                    let job = crate::fork::ui::text::body_wrap_job(ui, job);
                                                                     ui.add(Label::new(job).wrap());
                                                                 }
                                                                 crate::ui::emoji::TextSpan::Emoji(e) => {
                                                                     let eurl = crate::ui::emoji::emoji_to_twemoji_url(&e);
+                                                                    // fork-hook: message-emoji-url
+                                                                    let eurl = crate::fork::ui::text::render_emoji_url(&e, matrix_emoji, || eurl);
                                                                     if !self.image_cache.contains_key(&eurl) {
                                                                         self.image_cache.insert(eurl.clone(), ImageState::Loading);
                                                                         let tx = self.image_tx.clone();
@@ -4427,15 +4711,25 @@ impl eframe::App for WeeChatApp {
                                                     ui.add_space(4.0);
                                                 }
                                             }
+                                            // fork-hook: chat-row-after-body
+                                            crate::fork::ui::row::after_body(self, ui, row_scope.matrix_id(), line);
                                         }); // end vertical (message column)
                                     }); // end horizontal (full message row)
                                     }); // end highlight frame
+                                    // fork-hook: chat-row-replace-response
+                                    row_resp
+                                    // fork-hook: chat-row-replace-slot-end
+                                    };
                                     let plain_message = line.plain_message.clone();
                                     let plain_prefix = line.plain_prefix.clone();
                                     // Detect secondary (right) click via raw input — bypasses the
                                     // egui hit test so image/expand buttons still win primary clicks.
                                     let row_rect = row_resp.response.rect;
+                                    // fork-hook: chat-row-attention-finish
+                                    crate::fork::ui::row::after_render(self, ui, current_buffer_id.as_deref(), index, line, row_rect, attention);
                                     if let Some((id, _, scrolled)) = &mut self.jump_to_line {
+                                        // fork-hook: chat-row-jump-scroll
+                                        crate::fork::ui::row::scroll_projected_jump(&reply_rows, id, line, &row_resp.response, scrolled);
                                         if *id == line.id && !*scrolled {
                                             row_resp.response.scroll_to_me(Some(egui::Align::Center));
                                             *scrolled = true;
@@ -4446,11 +4740,15 @@ impl eframe::App for WeeChatApp {
                                             ui.painter().text(ts_rect.left_top(), egui::Align2::LEFT_TOP, ts, font_id.clone(), text_muted);
                                         }
                                     }
+                                    // fork-hook: chat-row-menu-hit
+                                    let row_rect = crate::fork::ui::row::menu_rect(ui, row_rect);
                                     if ui.input(|i| {
                                         i.pointer.button_clicked(egui::PointerButton::Secondary)
                                         && i.pointer.interact_pos().is_some_and(|p| row_rect.contains(p))
                                     }) {
                                         let click_pos = ui.input(|i| i.pointer.interact_pos().unwrap_or(row_rect.left_bottom()));
+                                        // fork-hook: chat-row-capture-menu
+                                        crate::fork::ui::row::capture_menu(self, current_buffer_id.as_deref(), line);
                                         self.ctx_menu_state = Some((click_pos, plain_message, plain_prefix, row_hovered_url.clone()));
                                         self.ctx_menu_just_opened = true;
                                     }
@@ -4459,6 +4757,8 @@ impl eframe::App for WeeChatApp {
                             }
                         });
                     }); // ScrollArea
+                    // fork-hook: chat-observe-scroll
+                    crate::fork::ui::row::after_scroll(self, ctx, current_buffer_id.as_deref(), &chat_scroll);
 
                     // The scroll area puts a chat that grew or shrank back at its bottom
                     // one frame late. That frame is drawn now, not at the next tick, or
@@ -4478,6 +4778,8 @@ impl eframe::App for WeeChatApp {
                             self.chat_view_start = chat_start.checked_sub(LOAD_MORE_LINES)
                                 .map(|i| messages[i].id.clone());
                         } else if self.search_text.is_empty() && messages.len() - chat_start > 2 * INITIAL_LINES {
+                            // fork-hook: chat-history-keep-revealed
+                            let at_bottom = crate::fork::ui::history::trim_at_bottom(self, current_buffer_id.as_deref(), at_bottom);
                             // Lines keep arriving while the view is open. At the bottom the
                             // older ones can go without moving anything on screen.
                             if at_bottom {
@@ -4488,6 +4790,8 @@ impl eframe::App for WeeChatApp {
                     } // else (non-fset)
                 });
             } else {
+                // fork-hook: credentials-idle-status
+                if crate::fork::credentials::show_idle_status(self, ui) { return; }
                 ui.centered_and_justified(|ui| { ui.label(egui::RichText::new("Select a buffer to start chatting").color(text_muted).size(16.0)); });
             }
         });
@@ -4517,9 +4821,15 @@ impl eframe::App for WeeChatApp {
                         ))
                         .show(ui, |ui| {
                             ui.set_max_width(200.0);
+                            // fork-hook: chat-row-menu
+                            close_ctx_menu |= crate::fork::ui::row::menu_items(self, ui);
                             if let Some(ref u) = url {
                                 if ui.button("Open URL").clicked() {
+                                    // fork-hook: row-menu-open-url
+                                    if crate::fork::ui::link_click::claim_frame(ctx) {
                                     ctx.open_url(egui::OpenUrl::new_tab(u.clone()));
+                                    // fork-hook: row-menu-open-url-end
+                                    }
                                     close_ctx_menu = true;
                                 }
                                 if ui.button("Copy URL").clicked() {
@@ -4537,6 +4847,8 @@ impl eframe::App for WeeChatApp {
                                     ctx.copy_text(format!("<{}> {}", prefix, msg));
                                     close_ctx_menu = true;
                                 }
+                            // fork-hook: chat-row-menu-tail
+                            close_ctx_menu |= crate::fork::ui::row::menu_tail(self, ui);
                         });
                 });
             // Don't close on the same frame we opened (avoids immediate dismiss
@@ -4547,6 +4859,8 @@ impl eframe::App for WeeChatApp {
         }
         self.ctx_menu_just_opened = false;
         if close_ctx_menu {
+            // fork-hook: chat-row-close-menu
+            crate::fork::ui::row::close_menu(self);
             self.ctx_menu_state = None;
         }
 
@@ -4557,11 +4871,15 @@ impl eframe::App for WeeChatApp {
         self.show_script_downloads_prompt(ctx);
         self.update_typing(ctx);
         let focused = ctx.input(|i| i.focused);
+        // fork-hook: chat-read-frame
+        crate::fork::read_state::finish_frame(self, ctx);
         self.read_sync_tick(ctx, focused);
         self.pending_echoes.expire(std::time::Instant::now(), crate::ui::pending::PENDING_TTL);
         self.update_popup(ctx, update_anchor);
         self.show_settings_window(ctx, accent_color, is_light);
         self.show_connections_window(ctx, accent_color, is_light);
+        // fork-hook: credentials-poll
+        crate::fork::ui::finish_frame(self, ctx);
 
         if let Some((buf_id, count)) = pending_load_more {
             // Show all of what arrives.
@@ -4581,6 +4899,8 @@ impl eframe::App for WeeChatApp {
 
         // Backends request a repaint when something arrives. This is only the net under
         // that, for a request the platform drops (a hidden window, a wake from sleep).
+        // fork-hook: chat-connected-idle-repaint
+        let any_connected = crate::fork::ui::connected_repaint_fallback(self, ctx, any_connected);
         if any_connected {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }

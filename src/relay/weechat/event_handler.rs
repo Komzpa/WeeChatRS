@@ -16,6 +16,8 @@ impl WeeChatApp {
     pub(crate) fn handle_event(&mut self, conn_prefix: &str, event: BackendEvent) {
         match event {
             BackendEvent::Connected => {
+                // fork-hook: relay-connected
+                crate::fork::matrix::relay::reset_connection(self, conn_prefix);
                 if let Some(conn) = self.connections.iter_mut().find(|c| c.prefix == conn_prefix) {
                     conn.lag.clear();
                     conn.link_lag = Default::default();
@@ -68,6 +70,8 @@ impl WeeChatApp {
                 }
             }
             BackendEvent::Disconnected => {
+                // fork-hook: relay-disconnected
+                crate::fork::matrix::relay::reset_connection(self, conn_prefix);
                 if let Some(conn) = self.connections.iter_mut().find(|c| c.prefix == conn_prefix) {
                     conn.server_status.clear();
                     self.pending_echoes.clear_connection(conn_prefix);
@@ -103,6 +107,8 @@ impl WeeChatApp {
                 if let Some(sel) = &self.selected_buffer_id {
                     if sel.starts_with(&pfx) {
                         self.selected_buffer_id = self.buffers.first().map(|b| b.id.clone());
+                        // fork-hook: relay-fallback-disconnect
+                        crate::fork::ui::finish_buffer_fallback(self);
                     }
                 }
                 // Remove non-auto-reconnect connections
@@ -195,6 +201,8 @@ impl WeeChatApp {
             BackendEvent::ConnLog(msg) => {
                 self.log_conn_for(conn_prefix, msg);
             }
+            // fork-hook: matrix-io-session-observed
+            BackendEvent::_WeeChatSocket(id) => crate::fork::relay_writes::observe_socket(self, conn_prefix, id),
             BackendEvent::_WeeChat(resp) => {
                 self.process_response(conn_prefix, resp);
             }
@@ -234,6 +242,8 @@ impl WeeChatApp {
                 }
                 // Auto-select when nothing is currently selected (e.g. first buffer on connect).
                 if self.selected_buffer_id.is_none() {
+                    // fork-hook: relay-program-open
+                    crate::fork::ui::program_selection(self);
                     self.select_buffer(full_id.clone());
                 }
                 // Resolve a pending /join or /query switch
@@ -249,6 +259,8 @@ impl WeeChatApp {
                         self.pending_buffer_switch = Some(target);
                     }
                 }
+                // fork-hook: session-buffer-opened
+                crate::fork::session::buffers_changed(self, conn_prefix);
             }
             BackendEvent::BufferClosed { buffer_id } => {
                 let full_id = format!("{}/{}", conn_prefix, buffer_id);
@@ -257,6 +269,8 @@ impl WeeChatApp {
                 self.rebuild_buffer_idx();
                 if self.selected_buffer_id.as_deref() == Some(&full_id) {
                     self.selected_buffer_id = self.buffers.first().map(|b| b.id.clone());
+                    // fork-hook: relay-fallback-close
+                    crate::fork::ui::finish_buffer_fallback(self);
                 }
             }
             BackendEvent::BuffersLoaded(bufs) => {
@@ -269,6 +283,8 @@ impl WeeChatApp {
                     self.buffers.push(buf);
                 }
                 self.rebuild_buffer_idx();
+                // fork-hook: session-buffers-loaded
+                crate::fork::session::whole_list_changed(self, conn_prefix);
             }
             BackendEvent::LineAdded { buffer_id, mut line } => {
                 let full_id = format!("{}/{}", conn_prefix, buffer_id);
@@ -473,12 +489,16 @@ impl WeeChatApp {
                 let full_id = format!("{}/{}", conn_prefix, buffer_id);
                 if let Some(buf) = self.buffer_by_id_mut(&full_id) {
                     buf.hidden = hidden;
+                    // fork-hook: session-backend-unhidden
+                    if !hidden { crate::fork::session::buffers_changed(self, conn_prefix); }
                 }
             }
         }
     }
 
     pub(crate) fn process_response(&mut self, conn_prefix: &str, resp: WeeChatResponse) {
+        // fork-hook: relay-composed-response
+        if crate::fork::matrix::ack::receive(self, conn_prefix, &resp) { return; }
         // The fset and script panels parse their buffer again only when something touched it.
         let touched_raw_id = resp.buffer_id.map(|i| i.to_string()).or_else(|| {
             resp.request_id.as_deref().and_then(|id| id.strip_prefix("_buffer_lines:")).map(str::to_string)
@@ -496,6 +516,8 @@ impl WeeChatApp {
 
         if let Some(id) = &resp.request_id {
             if let Some(tag) = id.strip_prefix("_completion:") {
+                // fork-hook: relay-accept-completion
+                if !crate::fork::ui::command_picker::accepts_reply(self, conn_prefix, tag) { return; }
                 let reply = Self::parse_completion(&resp);
                 self.completion_replies.insert(format!("{}|{}", conn_prefix, tag), reply);
                 return;
@@ -525,6 +547,8 @@ impl WeeChatApp {
         }
 
         if let Some(event) = &resp.event_name {
+            // fork-hook: relay-buffer-type-changed
+            crate::fork::matrix::relay::before_buffer_event(self, conn_prefix, &resp, event, Self::parse_id);
             match event.as_str() {
                 "buffer_line_added" => self.handle_line_added(conn_prefix, resp),
                 "buffer_line_data_changed" => self.handle_line_changed(conn_prefix, resp),
@@ -533,6 +557,8 @@ impl WeeChatApp {
                 "buffer_line_removed" => {
                     let line_id = resp.body.as_ref().and_then(|b| b.get("id")).and_then(Self::parse_id);
                     if let (Some(raw_id), Some(line_id)) = (resp.buffer_id, line_id) {
+                        // fork-hook: relay-line-removed
+                        crate::fork::matrix::relay::remove_line(self, &format!("{}/{}", conn_prefix, raw_id), &line_id, Self::parse_id);
                         if let Some(buffer) = self.buffer_by_id_mut(&format!("{}/{}", conn_prefix, raw_id)) {
                             if let Some(pos) = buffer.messages.iter().position(|m| m.id == line_id) {
                                 Arc::make_mut(&mut buffer.messages).remove(pos);
@@ -556,6 +582,8 @@ impl WeeChatApp {
                         let full_id = format!("{}/{}", conn_prefix, raw_id);
                         if let Some(buf) = self.buffer_by_id_mut(&full_id) {
                             buf.hidden = true;
+                            // fork-hook: sidebar-alias-buffer-hidden
+                            self.fork.matrix.invalidate_aliases();
                         }
                     }
                 }
@@ -564,6 +592,10 @@ impl WeeChatApp {
                         let full_id = format!("{}/{}", conn_prefix, raw_id);
                         if let Some(buf) = self.buffer_by_id_mut(&full_id) {
                             buf.hidden = false;
+                            // fork-hook: sidebar-alias-buffer-unhidden
+                            self.fork.matrix.invalidate_aliases();
+                            // fork-hook: session-relay-unhidden
+                            crate::fork::session::buffers_changed(self, conn_prefix);
                         }
                     }
                 }
@@ -600,6 +632,8 @@ impl WeeChatApp {
                     if let Some(raw_id) = resp.buffer_id.map(|i| i.to_string()) {
                         let full_id = format!("{}/{}", conn_prefix, raw_id);
                         if let Some(name) = resp.body.as_ref().and_then(|b| b.get("name")).and_then(|v| v.as_str()) {
+                            // fork-hook: relay-nick-removing
+                            crate::fork::ui::profile_card::nick_removing(self, &full_id, name);
                             if let Some(buf) = self.buffer_by_id_mut(&full_id) {
                                 Arc::make_mut(&mut buf.nicks).retain(|n| n.name != name);
                             }
@@ -619,6 +653,8 @@ impl WeeChatApp {
                 "buffer_cleared" => {
                     if let Some(raw_id) = resp.buffer_id.map(|i| i.to_string()) {
                         let full_id = format!("{}/{}", conn_prefix, raw_id);
+                        // fork-hook: relay-buffer-cleared
+                        crate::fork::matrix::relay::clear_lines(self, &full_id);
                         self.weechat_list_cleared(&full_id);
                         if let Some(buf) = self.buffer_by_id_mut(&full_id) {
                             Arc::make_mut(&mut buf.messages).clear();
@@ -831,6 +867,8 @@ impl WeeChatApp {
         }
         let rest = crate::ui::lag::vars_without_lag(vars);
         let full_id = format!("{}/{}", conn_prefix, id);
+        // fork-hook: relay-matrix-localvars
+        if self.fork.matrix.needs_buffer_delta(&full_id, vars) { return false; }
         if self.weechat_localvars.get(&full_id) == Some(&rest) {
             return true;
         }
@@ -839,7 +877,11 @@ impl WeeChatApp {
     }
 
     fn handle_buffer_list(&mut self, conn_prefix: &str, resp: WeeChatResponse) {
+        // fork-hook: relay-buffer-list-validate
+        if !crate::fork::matrix::relay::accept_buffer_list(self, conn_prefix, &resp, Self::parse_id) { return; }
         let body = Self::body_as_vec(&resp);
+        // fork-hook: relay-buffer-list-accounts
+        crate::fork::matrix::relay::buffer_list_accounts(self, conn_prefix, &body);
         let mut status = BufferStatus::default();
         let new_conn_buffers: Vec<Buffer> = body.iter()
             .filter_map(|val| val.as_object())
@@ -847,6 +889,8 @@ impl WeeChatApp {
             .collect();
         self.apply_buffer_status(conn_prefix, status);
         self.apply_conn_buffers(conn_prefix, new_conn_buffers, true);
+        // fork-hook: session-relay-whole-list
+        crate::fork::session::whole_list_applied(self, conn_prefix);
     }
 
     /// Handles a buffer event that carries the whole buffer, such as opened, renamed,
@@ -859,6 +903,8 @@ impl WeeChatApp {
         if !self.buffers.iter().any(|b| b.id.starts_with(&pfx)) {
             return;
         }
+        // fork-hook: relay-buffer-delta-account
+        crate::fork::matrix::relay::buffer_event_account(self, conn_prefix, obj, Self::parse_id);
         let mut status = BufferStatus::default();
         let Some(updated) = self.parse_buffer_obj(conn_prefix, obj, &mut status) else { return };
         self.apply_buffer_status(conn_prefix, status);
@@ -874,6 +920,8 @@ impl WeeChatApp {
     fn handle_buffer_closed(&mut self, conn_prefix: &str, resp: &WeeChatResponse) {
         let Some(raw_id) = resp.buffer_id else { return };
         let full_id = format!("{}/{}", conn_prefix, raw_id);
+        // fork-hook: relay-buffer-closed
+        crate::fork::matrix::relay::close_buffer(self, &full_id);
         if self.buffer_idx_of(&full_id).is_none() {
             return;
         }
@@ -884,6 +932,8 @@ impl WeeChatApp {
             .collect();
         self.weechat_localvars.remove(&full_id);
         self.typing.remove(&full_id);
+        // fork-hook: relay-last-buffer-closed
+        if conn_buffers.is_empty() { crate::fork::matrix::relay::remove_last_closed_buffer(self, &full_id); }
         self.apply_conn_buffers(conn_prefix, conn_buffers, false);
     }
 
@@ -917,6 +967,8 @@ impl WeeChatApp {
             .or_else(|| obj.get("last_read_line").and_then(|v| v.as_object()).and_then(|o| o.get("id")).and_then(Self::parse_id));
 
         let full_id = format!("{}/{}", conn_prefix, raw_id);
+        // fork-hook: relay-buffer-object
+        crate::fork::matrix::relay::parse_buffer_obj(self, conn_prefix, &full_id, obj, relay_last_read_id.as_deref());
         let full_full_name = format!("{}/{}", conn_prefix, raw_full_name);
 
         let mut topic = String::new();
@@ -999,6 +1051,8 @@ impl WeeChatApp {
     /// hotlist afterwards.
     fn apply_conn_buffers(&mut self, conn_prefix: &str, mut new_conn_buffers: Vec<Buffer>, whole_list: bool) {
         if !new_conn_buffers.is_empty() {
+            // fork-hook: relay-buffer-list
+            crate::fork::matrix::relay::before_apply_conn_buffers(self, conn_prefix, &new_conn_buffers, whole_list);
             // The first list after connecting is logged. Later ones follow buffer
             // events, which come in dozens when WeeChat reconnects a network.
             let first_list = whole_list && {
@@ -1057,6 +1111,8 @@ impl WeeChatApp {
                     // Not through select_buffer's "leaving": the old buffer is gone.
                     self.selected_buffer_id = None;
                     if let Some(next) = nearest {
+                        // fork-hook: relay-program-nearest
+                        crate::fork::ui::program_selection(self);
                         self.select_buffer(next);
                     }
                 }
@@ -1078,9 +1134,14 @@ impl WeeChatApp {
                 }
             }
 
+            // fork-hook: session-relay-buffers
+            crate::fork::matrix::relay::after_apply_conn_buffers(self, conn_prefix);
+
             if self.selected_buffer_id.is_none() {
                 if let Some(first) = self.buffers.first() {
                     let id = first.id.clone();
+                    // fork-hook: relay-program-first
+                    crate::fork::ui::program_selection(self);
                     self.select_buffer(id);
                 }
             }
@@ -1144,6 +1205,8 @@ impl WeeChatApp {
                     if self.buffers.iter().any(|b| b.id == buffer_id && (b.muted || crate::ui::fset::is_fset_buffer(&b.full_name) || crate::ui::scripts::is_script_buffer(&b.full_name))) {
                         continue;
                     }
+                    // fork-hook: relay-hotlist-painted-tail
+                    if crate::fork::read_state::already_read_hotlist(self, &buffer_id) { continue; }
                     if self.cleared_buffer_ids.contains(&buffer_id) {
                         continue;
                     }
@@ -1152,6 +1215,8 @@ impl WeeChatApp {
                         buffer.activity = buffer.activity.max(mapped);
                         if let Some(count_arr) = obj.get("count").and_then(|v| v.as_array()) {
                             let n = |i: usize| count_arr.get(i).and_then(|v| v.as_i64()).unwrap_or(0).max(0);
+                            // fork-hook: relay-hotlist-bounded-counts
+                            let n = crate::fork::hotlist::bounded_counts(n);
                             let total = if buffer.notify == NotifyLevel::Mentions {
                                 n(2) + n(3)
                             } else {
@@ -1171,6 +1236,8 @@ impl WeeChatApp {
     fn handle_buffer_lines(&mut self, conn_prefix: &str, raw_buffer_id: &str, resp: WeeChatResponse) {
         let full_buffer_id = format!("{}/{}", conn_prefix, raw_buffer_id);
         let body = Self::body_as_vec(&resp);
+        // fork-hook: relay-history-accept-snapshot
+        let Some((full_buffer_id, raw_buffer_id, request, body)) = crate::fork::matrix::relay::before_handle_buffer_lines(self, conn_prefix, full_buffer_id, raw_buffer_id, &resp, body, Self::parse_date) else { return };
         let lines: Vec<Line> = body.iter().filter_map(|val| {
             let obj = val.as_object()?;
             let displayed = obj.get("displayed").and_then(|v| v.as_bool()).unwrap_or(true);
@@ -1180,19 +1247,27 @@ impl WeeChatApp {
             let message = obj.get("message").and_then(|v| v.as_str()).unwrap_or("");
             let timestamp = Self::parse_date(obj.get("date"));
             let highlight = obj.get("highlight").and_then(|v| v.as_bool()).unwrap_or(false);
+            // fork-hook: relay-snapshot-highlight
+            let highlight = self.fork.matrix.matrix_line_highlight(&full_buffer_id, obj).unwrap_or(highlight);
             Some(Line::new(id, timestamp, prefix.to_string(), message.to_string(), displayed, highlight))
         }).collect();
 
         let mut log_entry: Option<String> = None;
         let is_load_more = self.loading_more_buffer_id.as_deref() == Some(&full_buffer_id);
         let is_selected = self.selected_buffer_id.as_deref() == Some(&full_buffer_id);
+        // fork-hook: relay-read-snapshot-tracked
+        let track_read = crate::fork::read_state::tracked(self, &full_buffer_id);
         if let Some(idx) = self.buffer_idx_of(&full_buffer_id) {
             let buffer = &mut self.buffers[idx];
             let mut deque: std::collections::VecDeque<Line> = lines.into();
+            // fork-hook: relay-line-snapshot
+            self.fork.matrix.replace_lines(&full_buffer_id, body, deque.len().saturating_sub(MAX_STORED_LINES), Self::parse_id);
             if deque.len() > MAX_STORED_LINES {
                 let excess = deque.len() - MAX_STORED_LINES;
                 deque.drain(0..excess);
             }
+            // fork-hook: relay-history-hide-markers
+            crate::fork::matrix::history::strip_control_rows(&mut self.fork.history, &self.fork.matrix, &full_buffer_id, &mut deque);
             let line_count = deque.len();
             log_entry = Some(format!(
                 "← GET /api/buffers/{}/lines  {} lines{}  [#{}]",
@@ -1201,6 +1276,8 @@ impl WeeChatApp {
                 buffer.name
             ));
             buffer.messages = Arc::new(deque);
+            // fork-hook: relay-read-snapshot-save
+            let previous_read = crate::fork::read_state::save_snapshot_read(buffer, track_read);
             if is_selected {
                 // Anchor the unread divider before advancing last_read_id.
                 // Handles the case where the buffer was already active at reconnect
@@ -1216,7 +1293,11 @@ impl WeeChatApp {
                     buffer.last_read_id = Some(last.id.clone());
                 }
             }
+            // fork-hook: relay-read-snapshot-restore
+            crate::fork::read_state::restore_snapshot_read(buffer, previous_read);
         }
+        // fork-hook: relay-history-snapshot-applied
+        crate::fork::matrix::relay::after_handle_buffer_lines(self, &full_buffer_id, request, &resp, Self::parse_id);
         if is_load_more {
             self.loading_more_buffer_id = None;
         }
@@ -1230,6 +1311,8 @@ impl WeeChatApp {
         let body = Self::body_as_vec(&resp);
         for val in body {
             if let Some(obj) = val.as_object() {
+                // fork-hook: relay-buffer-info
+                crate::fork::matrix::relay::refresh_existing_buffer(self, conn_prefix, &full_buffer_id, obj);
                 if let Some(buffer) = self.buffer_by_id_mut(&full_buffer_id) {
                     // Strip prefix from full_name for metadata extraction
                     let pfx = format!("{}/", conn_prefix);
@@ -1237,8 +1320,12 @@ impl WeeChatApp {
                     let plugin = buffer.plugin.clone();
                     Self::extract_metadata(obj, &mut buffer.topic, &mut buffer.modes, &mut buffer.kind, &mut buffer.server, &raw_full_name, &plugin);
                 }
+                // fork-hook: relay-read-buffer-info
+                crate::fork::read_state::from_buffer_info(self, &full_buffer_id, obj, Self::parse_id);
             }
         }
+        // fork-hook: upgrade-buffer-info
+        crate::fork::matrix::upgrades::follow_selected(self);
     }
 
     fn handle_nick_list(&mut self, conn_prefix: &str, raw_buffer_id: &str, resp: WeeChatResponse) {
@@ -1246,6 +1333,8 @@ impl WeeChatApp {
         if let Some(body) = &resp.body {
             let mut nicks = Vec::new();
             self.extract_nicks(body, &mut nicks);
+            // fork-hook: relay-nick-roster
+            crate::fork::ui::profile_card::roster_replaced(self, &full_buffer_id, &nicks);
             if let Some(buffer) = self.buffer_by_id_mut(&full_buffer_id) {
                 buffer.set_nicks(nicks);
             }
@@ -1484,6 +1573,8 @@ impl WeeChatApp {
 
         let Some(raw_buffer_id) = raw_buffer_id else { return };
         let buffer_id = format!("{}/{}", conn_prefix, raw_buffer_id);
+        // fork-hook: relay-live-highlight
+        let is_highlight = self.fork.matrix.matrix_line_highlight(&buffer_id, obj).unwrap_or(is_highlight);
         let prefix = obj.get("prefix").and_then(|v| v.as_str()).unwrap_or("");
         let message = obj.get("message").and_then(|v| v.as_str()).unwrap_or("");
         let id = obj.get("id").and_then(Self::parse_id)
@@ -1491,16 +1582,26 @@ impl WeeChatApp {
         let timestamp = Self::parse_date(obj.get("date"));
 
         let line = Line::new(id, timestamp, prefix.to_string(), message.to_string(), displayed, is_highlight);
+        // fork-hook: relay-live-control
+        if crate::fork::matrix::relay::before_live_line(self, &buffer_id, &line, obj) { return; }
         self.weechat_list_row(&buffer_id, message);
 
         let is_selected = self.selected_buffer_id.as_deref() == Some(&buffer_id);
+        // fork-hook: relay-read-live-tracked
+        let track_read = crate::fork::matrix::relay::track_live_line(self, &buffer_id, &line, is_self_msg);
         let mut notify_data: Option<(String, String, String)> = None;
         let mut new_mention = false;
+        // fork-hook: relay-line-added
+        self.fork.matrix.add_line(&buffer_id, &line.id, obj);
         // Our own message coming back: it takes the place of the local line.
         if is_self_msg {
             if let Some(idx) = self.buffer_idx_of(&buffer_id) {
                 let buffer = &mut self.buffers[idx];
                 if self.pending_echoes.reconcile(&buffer_id, Arc::make_mut(&mut buffer.messages), &line) {
+                    // fork-hook: relay-timeline-echo
+                    self.fork.timeline.reconcile(&mut self.fork.matrix, buffer, &line.id);
+                    // fork-hook: relay-read-live-echo
+                    let is_selected = is_selected && !track_read;
                     if is_selected { buffer.last_read_id = Some(line.id.clone()); }
                     return;
                 }
@@ -1513,16 +1614,27 @@ impl WeeChatApp {
                 // same y, which reuses its id: replace the old text.
                 if buffer.messages[pos].message != line.message || buffer.messages[pos].prefix != line.prefix {
                     Arc::make_mut(&mut buffer.messages)[pos] = line.clone();
+                } else {
+                    // fork-hook: relay-repeat-highlight
+                    self.fork.matrix.update_reprinted_highlight(buffer, pos, &line);
                 }
+                // fork-hook: relay-timeline-reprint
+                self.fork.timeline.reprinted(&self.fork.matrix, buffer, pos, &line);
             } else {
                 Arc::make_mut(&mut buffer.messages).push_back(line.clone());
+                // fork-hook: relay-timeline-live
+                self.fork.timeline.reposition(&self.fork.matrix, buffer, &line.id);
                 if buffer.messages.len() > MAX_STORED_LINES {
+                    // fork-hook: relay-live-eviction
+                    self.fork.matrix.evict_line(buffer);
                     Arc::make_mut(&mut buffer.messages).pop_front();
                 }
                 new_mention = is_highlight && displayed && !is_self_msg && !is_selected
                     && !buffer.muted && buffer.name != "highmon"
                     && !crate::ui::app::is_highmon_buffer(&buffer.full_name);
 
+                // fork-hook: relay-read-live-counter
+                let (selected_chat, is_selected) = (is_selected, is_selected && !track_read);
                 if is_selected {
                     buffer.last_read_id = Some(line.id.clone());
                 } else if crate::ui::fset::is_fset_buffer(&buffer.full_name) || crate::ui::scripts::is_script_buffer(&buffer.full_name) {
@@ -1539,6 +1651,8 @@ impl WeeChatApp {
                             self.cleared_buffer_ids.remove(&buffer_id);
                         }
 
+                        // fork-hook: relay-read-live-notification
+                        let notifies = notifies && !selected_chat;
                         if notifies {
                             notify_data = Some((
                                 buffer.name.clone(),
@@ -1550,6 +1664,8 @@ impl WeeChatApp {
                 }
             }
         }
+        // fork-hook: relay-read-live-sync
+        let is_selected = is_selected && !track_read;
         if is_selected {
             self.read_sync_soon();
         }
@@ -1572,6 +1688,8 @@ impl WeeChatApp {
 
                 if let (Some(raw_buffer_id), Some(line_id)) = (raw_buffer_id, line_id) {
                     let buffer_id = format!("{}/{}", conn_prefix, raw_buffer_id);
+                    // fork-hook: relay-line-change
+                    if crate::fork::matrix::relay::change_line(self, &buffer_id, &line_id, obj, displayed, Self::parse_id, Self::parse_date) { continue; }
                     if let Some(buffer) = self.buffer_by_id_mut(&buffer_id) {
                         let new_text = obj.get("message").and_then(|v| v.as_str()).map(|message| {
                             (obj.get("prefix").and_then(|v| v.as_str()).unwrap_or("").to_string(), message.to_string())
@@ -1785,6 +1903,8 @@ mod tests {
 
     fn typing_resp(event: &str, buffer_id: Option<i64>, body: Option<Value>) -> WeeChatResponse {
         WeeChatResponse {
+            // fork-hook: relay-response-fixture
+            socket_generation: None,
             request_id: None,
             event_name: Some(event.into()),
             code: None,

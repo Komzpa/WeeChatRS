@@ -1,5 +1,6 @@
 //! `Cmd/Ctrl+P` quick switcher: fuzzy-find across all buffers.
 
+use crate::fork::ui::edit_menu::WithEditMenu as _;
 use crate::relay::models::BufferActivity;
 use crate::ui::app::WeeChatApp;
 use crate::ui::icons;
@@ -62,6 +63,8 @@ impl WeeChatApp {
         let query = self.quick_switcher.query.to_lowercase();
         let mut results: Vec<(i32, usize)> = self.buffers.iter().enumerate()
             .filter(|(_, b)| (!b.hidden || self.show_hidden_buffers) && !crate::ui::app::shown_elsewhere(b))
+            // fork-hook: quick-switcher-visible
+            .filter(|(_, b)| crate::fork::ui::sidebar::visible(self, b))
             .filter_map(|(idx, b)| {
                 let by_name = fuzzy_score(&query, &b.name.to_lowercase());
                 // Full name ("irc.libera.#rust") also matches, at a discount.
@@ -107,10 +110,16 @@ impl WeeChatApp {
                     egui::TextEdit::singleline(&mut state.query)
                         .hint_text("Jump to buffer…")
                         .frame(egui::Frame::NONE)
+                        // fork-hook: switcher-edit-menu
+                        .with_edit_menu()
                         .desired_width(f32::INFINITY),
                 );
                 if edit.changed() { state.selected = 0; }
+                // fork-hook: switcher-ime-focus
+                if crate::fork::ui::edit_menu::switcher_needs_focus(&edit) {
                 edit.request_focus();
+                // fork-hook: switcher-ime-focus-end
+                }
             });
             ui.separator();
 

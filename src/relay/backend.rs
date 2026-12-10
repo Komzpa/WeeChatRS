@@ -144,6 +144,8 @@ pub enum BackendEvent {
     /// is fully migrated to BackendEvent in Phase 3.
     #[doc(hidden)]
     _WeeChat(crate::relay::models::WeeChatResponse),
+    // fork-hook: matrix-io-session-event
+    _WeeChatSocket(u64),
 }
 
 /// What someone is doing at the keyboard, as IRCv3's `+typing` tag says it.
@@ -205,8 +207,25 @@ pub trait BackendClient: Send {
     /// Send a chat message to a buffer.
     fn send_message(&self, buffer_id: &str, text: &str);
 
+    // fork-hook: matrix-io-session-api
+    fn matrix_input_session(&self) -> Option<u64> { None }
+
+    // fork-hook: relay-event-session-api
+    fn relay_event_session(&self) -> Option<&crate::fork::matrix::upload::RelaySession> { None }
+
+    // fork-hook: relay-write-observe-api
+    fn observe_relay_map(&self, _generation: u64) {}
+
+    // fork-hook: matrix-io-queue-api
+    fn queue_matrix_input(&self, _batch: crate::fork::matrix::upload::RelayBatch) -> bool { false }
+
     /// Request historical lines for a buffer (most recent `count` lines).
     fn fetch_lines(&self, buffer_id: &str, count: usize);
+
+    // fork-hook: backend-first-lines
+    fn fetch_first_lines(&self, buffer_id: &str, count: usize) { self.fetch_lines(buffer_id, count); }
+    // fork-hook: backend-tagged-lines
+    fn fetch_tagged_lines(&self, _buffer_id: &str, _count: usize, _tag: &str) {}
 
     /// Request the nicklist for a buffer.
     fn fetch_nicks(&self, buffer_id: &str);
@@ -231,6 +250,8 @@ pub trait BackendClient: Send {
     /// Request the full buffer list. IRC backends discover buffers via JOIN/NAMES;
     /// default is a no-op.
     fn fetch_buffer_list(&self) {}
+    // fork-hook: relay-buffer-list-retry-api
+    fn refetch_buffer_list(&self, _generation: u64) -> bool { false }
 
     /// Request current hotlist / unread activity data. IRC backends track this
     /// client-side; default is a no-op.

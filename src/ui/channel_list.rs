@@ -4,6 +4,7 @@
 //! from WeeChat's own list buffer (`irc.list_<server>`, WeeChat 4.1 and later), which
 //! the buffer list then leaves out.
 
+use crate::fork::ui::edit_menu::WithEditMenu as _;
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Local};
@@ -311,6 +312,8 @@ impl WeeChatApp {
             let next = self.buffers.first().map(|b| b.id.clone());
             self.selected_buffer_id = None;
             if let Some(next) = next {
+                // fork-hook: channel-list-program-selection
+                crate::fork::ui::program_selection(self);
                 self.select_buffer(next);
             }
         }
@@ -338,7 +341,8 @@ impl WeeChatApp {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(icons::MAGNIFYING_GLASS).color(muted));
-                ui.add(egui::TextEdit::singleline(&mut list.query).hint_text("Search names and topics…").desired_width(260.0));
+                // fork-hook: channel-filter-edit-menu
+                ui.add(egui::TextEdit::singleline(&mut list.query).hint_text("Search names and topics…").desired_width(260.0).with_edit_menu());
                 ui.add_space(8.0);
                 ui.label("At least");
                 ui.add(egui::DragValue::new(&mut list.min_users).range(0..=100_000).speed(1));

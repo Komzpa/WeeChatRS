@@ -1,5 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+// fork-hook: module-root
+pub mod fork;
 mod relay;
 mod ui;
 #[cfg(any(target_os = "linux", test))]
@@ -65,6 +67,8 @@ async fn run() -> eframe::Result<()> {
         // the Flatpak's own entry).
         .with_app_id(app_id())
         .with_icon(icon);
+    // fork-hook: restore-legacy-window-size
+    let viewport = crate::fork::ui::window_size::restore_legacy_size(&app_id(), viewport);
 
     // On macOS a transparent window also makes the native titlebar see-through.
     // Extend content under it instead and let the app paint an opaque bar there.

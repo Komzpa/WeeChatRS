@@ -9,6 +9,7 @@
 //! Actions name the script (`/script load go.py`). Moving WeeChat's cursor to it
 //! would let a list that changes underneath send the action to another script.
 
+use crate::fork::ui::edit_menu::WithEditMenu as _;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -247,6 +248,10 @@ pub struct ScriptState {
     /// Selected script's file name, shown in the details pane.
     selected: Option<String>,
     confirm: Option<Confirm>,
+    // fork-hook: script-action-destination
+    confirm_destination: Option<crate::fork::ui::deferred::Destination>,
+    // fork-hook: script-action-issue
+    confirm_issue: Option<&'static str>,
     busy: Option<Busy>,
     /// The core buffer's newest line id when the last action was sent. WeeChat's
     /// replies are the script lines after it.
@@ -254,8 +259,12 @@ pub struct ScriptState {
     /// Set when `/script` was typed on a connection whose download setting is still
     /// to be read. Holds the connection and the buffer the command was typed in.
     check_downloads: Option<(String, String, Instant)>,
+    // fork-hook: script-download-check-destination
+    check_download_destination: Option<crate::fork::ui::deferred::Destination>,
     /// Downloads are off on this connection, so the user is asked about turning them on.
     downloads_prompt: Option<(String, String)>,
+    // fork-hook: script-download-prompt-destination
+    download_prompt_destination: Option<crate::fork::ui::deferred::Destination>,
 }
 
 impl ScriptState {
@@ -397,6 +406,8 @@ impl WeeChatApp {
         let text = "/set script.scripts.download_enabled ";
         client.complete(&raw_id, text, text.chars().count(), QUERY_DOWNLOADS);
         self.script_state.check_downloads = Some((prefix, buffer_id.to_string(), Instant::now()));
+        // fork-hook: script-download-capture
+        self.script_state.check_download_destination = Some(crate::fork::ui::deferred::Destination::capture(self, buffer_id.to_owned()));
     }
 
     fn check_script_downloads(&mut self) {
@@ -405,14 +416,20 @@ impl WeeChatApp {
         let Some(reply) = self.completion_replies.remove(&key) else {
             if at.elapsed() > Duration::from_secs(10) {
                 self.script_state.check_downloads = None;
+                // fork-hook: script-download-expire
+                self.script_state.check_download_destination = None;
             }
             return;
         };
         self.script_state.check_downloads = None;
+        // fork-hook: script-download-check-finish
+        let destination = self.script_state.check_download_destination.take();
         // A boolean's completion lists its current value first.
         let off = reply.ok && reply.list.first().is_some_and(|v| v == "off");
         let opened = self.buffers.iter().any(|b| b.id.starts_with(&format!("{conn}/")) && is_script_buffer(&b.full_name));
         if off && !opened {
+            // fork-hook: script-download-own-prompt
+            self.script_state.download_prompt_destination = destination;
             self.script_state.downloads_prompt = Some((conn, buffer_id));
         }
     }
@@ -420,6 +437,8 @@ impl WeeChatApp {
     /// The question about turning on script downloads.
     pub(crate) fn show_script_downloads_prompt(&mut self, ctx: &egui::Context) {
         let Some((_, buffer_id)) = self.script_state.downloads_prompt.clone() else { return };
+        // fork-hook: script-download-confirm-destination
+        let issue = crate::fork::ui::deferred::captured_issue(self, self.script_state.download_prompt_destination.as_ref(), &buffer_id);
         let mut enable = false;
         let mut close = false;
         let modal = egui::Modal::new(egui::Id::unique("script_downloads")).show(ctx, |ui| {
@@ -429,14 +448,20 @@ impl WeeChatApp {
             ui.label("WeeChat lists scripts from the catalogue on weechat.org, and this WeeChat has downloads turned off, as it does out of the box.");
             ui.add_space(4.0);
             ui.label("Turning them on lets WeeChat fetch the catalogue now and the scripts you choose to install later. It's a WeeChat setting, so every client of this WeeChat gets it.");
+            // fork-hook: script-download-destination-reason
+            crate::fork::ui::deferred::show_issue(ui, issue);
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 enable = ui.button("Turn on downloads").clicked();
                 close = ui.button("Not now").clicked();
             });
         });
+        // fork-hook: script-download-confirm-current
+        let enable = enable && issue.is_none();
         if enable {
             self.script_state.downloads_prompt = None;
+            // fork-hook: script-download-enabled
+            self.script_state.download_prompt_destination = None;
             if let Some((client, raw_id)) = self.client_for_buffer(&buffer_id) {
                 client.send_message(&raw_id, "/script enable");
                 client.send_message(&raw_id, "/script");
@@ -445,6 +470,8 @@ impl WeeChatApp {
             self.pending_buffer_switch = Some(SCRIPT_BUFFER.to_string());
         } else if close || modal.should_close() {
             self.script_state.downloads_prompt = None;
+            // fork-hook: script-download-dismissed
+            self.script_state.download_prompt_destination = None;
         }
     }
 
@@ -476,6 +503,10 @@ impl WeeChatApp {
         let title = buffer.topic.clone();
         let conn = buffer_id.split('/').next().unwrap_or("").to_string();
         let feedback = self.script_feedback(&conn);
+        // fork-hook: script-action-capture-open
+        if self.script_state.confirm.is_none() { self.script_state.confirm_destination = Some(crate::fork::ui::deferred::Destination::capture(self, buffer_id.to_owned())); }
+        // fork-hook: script-action-confirm-destination
+        self.script_state.confirm_issue = self.script_state.confirm_destination.as_ref().and_then(|destination| destination.issue_at(self, buffer_id));
         let commands = show_script_panel(ui, buffer_id, &lines, &title, &mut self.script_state, self.font_size, colors, &feedback);
         if commands.is_empty() {
             return;
@@ -561,6 +592,8 @@ pub fn show_script_panel(
             ui.label(RichText::new(icons::MAGNIFYING_GLASS).color(colors.muted));
             ui.add(TextEdit::singleline(&mut state.filter)
                 .hint_text("Filter: name, description, tag, author")
+                // fork-hook: scripts-filter-edit-menu
+                .with_edit_menu()
                 .desired_width((ui.available_width() * 0.35).clamp(160.0, 360.0)));
             ui.add_space(6.0);
             for (show, label, hint) in [
@@ -733,12 +766,16 @@ pub fn show_script_panel(
             ui.label(RichText::new(title).strong());
             ui.add_space(6.0);
             ui.label(text);
+            // fork-hook: script-action-destination-reason
+            crate::fork::ui::deferred::show_issue(ui, state.confirm_issue);
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 yes = ui.button(button).clicked();
                 no = ui.button("Cancel").clicked();
             });
         });
+        // fork-hook: script-action-confirm-current
+        let yes = yes && state.confirm_issue.is_none();
         if yes {
             state.confirm = None;
             start_action(state, &all, &file);

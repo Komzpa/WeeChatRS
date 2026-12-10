@@ -482,6 +482,8 @@ fn network_event(
         BackendEvent::Lag { buffer_id, lag } => BackendEvent::Lag { buffer_id: buffer_id.map(id), lag },
         BackendEvent::Typing { buffer_id, nick, state } => BackendEvent::Typing { buffer_id: id(buffer_id), nick, state },
         BackendEvent::_WeeChat(r) => BackendEvent::_WeeChat(r),
+        // fork-hook: matrix-io-irc-event
+        BackendEvent::_WeeChatSocket(id) => BackendEvent::_WeeChatSocket(id),
     }]
 }
 

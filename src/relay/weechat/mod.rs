@@ -1,5 +1,10 @@
 pub mod event_handler;
 
+#[cfg(test)]
+#[path = "../../fork/tests/relay_writes.rs"]
+// fork-hook: relay-write-tests
+mod relay_write_tests;
+
 use crate::relay::backend::{BackendClient, BackendEvent, Lag};
 use crate::relay::models::*;
 use egui::Context as EguiContext;
@@ -19,7 +24,10 @@ use std::time::Duration;
 // ── Internal command channel ──────────────────────────────────────────────────
 
 enum ClientCommand {
-    Text(String),
+    // fork-hook: relay-write-command
+    Text(crate::fork::relay_writes::RelayWrite),
+    // fork-hook: matrix-io-command
+    MatrixInput(crate::fork::matrix::upload::RelayBatch),
     /// Ask for the buffer list. Asks that come close together are one request.
     FetchBufferList,
     Disconnect,
@@ -126,6 +134,8 @@ pub struct WeeChatClient {
     cmd_tx: mpsc::UnboundedSender<ClientCommand>,
     /// Tracks whether the task has signalled Connected at least once.
     connected: Arc<AtomicBool>,
+    // fork-hook: matrix-io-relay-session
+    input_session: crate::fork::matrix::upload::RelaySession,
     /// 0: probing, 1: native OTR config present, 2: unavailable.
     native_otr: Arc<AtomicU8>,
 }
@@ -143,6 +153,8 @@ impl WeeChatClient {
             ctx,
             cmd_tx,
             connected: Arc::new(AtomicBool::new(false)),
+            // fork-hook: matrix-io-relay-init
+            input_session: Default::default(),
             native_otr: Arc::new(AtomicU8::new(0)),
         }
     }
@@ -162,7 +174,8 @@ impl WeeChatClient {
             payload["body"] = body;
         }
         if let Ok(json) = serde_json::to_string(&payload) {
-            let _ = self.cmd_tx.send(ClientCommand::Text(json));
+            // fork-hook: relay-write-enqueue
+            let _ = self.cmd_tx.send(ClientCommand::Text(crate::fork::relay_writes::RelayWrite::new(json, request, payload.get("body"), self.input_session.observed())));
         }
     }
 }
@@ -190,6 +203,8 @@ impl BackendClient for WeeChatClient {
         let ctx = self.ctx.clone();
         let connected = Arc::clone(&self.connected);
         let native_otr = Arc::clone(&self.native_otr);
+        // fork-hook: matrix-io-relay-capture
+        let input_session = self.input_session.for_new_client();
         native_otr.store(0, Ordering::Relaxed);
 
         macro_rules! send {
@@ -313,8 +328,12 @@ impl BackendClient for WeeChatClient {
                 match wait!(connect_async_tls_with_config(request, None, false, connector)) {
                     Ok((ws_stream, _)) => {
                         native_otr.store(0, Ordering::Relaxed);
+                        // fork-hook: matrix-io-socket-open
+                        let socket_session = input_session.open();
                         connected.store(true, Ordering::Relaxed);
                         send!(BackendEvent::Connected);
+                        // fork-hook: matrix-io-socket-event
+                        send!(BackendEvent::_WeeChatSocket(socket_session));
                         backoff = Duration::from_secs(1);
 
                         let (mut ws_tx, mut ws_rx) = ws_stream.split();
@@ -365,6 +384,8 @@ impl BackendClient for WeeChatClient {
                                             // inside event_handler (still on WeeChatApp).
                                             // For now we tunnel the raw response through a
                                             // temporary variant; Phase 3 removes this.
+                                            // fork-hook: relay-stamp-response
+                                            let resp = crate::fork::ui::event_queue::stamp_response(resp, socket_session);
                                             let _ = event_tx.send(BackendEvent::_WeeChat(resp));
                                             ctx.request_repaint();
                                         }
@@ -398,8 +419,17 @@ impl BackendClient for WeeChatClient {
                                         }
                                     }
                                     Some(ClientCommand::Text(t)) => {
+                                        // fork-hook: relay-write-socket
+                                        let Some(t) = t.for_socket(socket_session) else { continue };
                                         if let Err(e) = ws_tx.send(Message::Text(t)).await {
                                             send!(BackendEvent::Error(format!("Send error: {}", e)));
+                                            break;
+                                        }
+                                    }
+                                    Some(ClientCommand::MatrixInput(batch)) => {
+                                        // fork-hook: matrix-io-write
+                                        if let Err(error) = batch.write(socket_session, &mut ws_tx).await {
+                                            send!(BackendEvent::Error(error));
                                             break;
                                         }
                                     }
@@ -516,6 +546,21 @@ impl BackendClient for WeeChatClient {
         let _ = self.cmd_tx.send(ClientCommand::Disconnect);
     }
 
+    // fork-hook: matrix-io-session
+    fn matrix_input_session(&self) -> Option<u64> { self.input_session.current(self.is_connected()) }
+
+    // fork-hook: relay-event-session
+    fn relay_event_session(&self) -> Option<&crate::fork::matrix::upload::RelaySession> { Some(&self.input_session) }
+
+    // fork-hook: relay-write-observe
+    fn observe_relay_map(&self, generation: u64) { self.input_session.observe(generation); }
+
+    // fork-hook: matrix-io-queue
+    fn queue_matrix_input(&self, batch: crate::fork::matrix::upload::RelayBatch) -> bool {
+        // fork-hook: relay-write-guarded
+        self.input_session.observed() == batch.session && self.matrix_input_session() == Some(batch.session) && self.cmd_tx.send(ClientCommand::MatrixInput(batch)).is_ok()
+    }
+
     fn send_message(&self, buffer_id: &str, text: &str) {
         let Ok(id) = buffer_id.parse::<i64>() else { return };
         if text.split_whitespace().next().is_some_and(|c|c.eq_ignore_ascii_case("/otr") || c.eq_ignore_ascii_case("/signal")) {
@@ -553,6 +598,17 @@ impl BackendClient for WeeChatClient {
         self.send_api(
             &format!("GET /api/buffers/{}/lines?lines=-{}&filtered=between", buffer_id, count),
             Some(&format!("_buffer_lines:{}", buffer_id)),
+            None,
+        );
+    }
+
+    // fork-hook: relay-first-lines
+    fn fetch_first_lines(&self, id: &str, count: usize) { self.send_api(&crate::fork::relay_writes::first_lines_request(id, count), Some(&format!("_buffer_lines:{id}")), None); }
+    // fork-hook: relay-tagged-lines
+    fn fetch_tagged_lines(&self, buffer_id: &str, count: usize, tag: &str) {
+        self.send_api(
+            &format!("GET /api/buffers/{}/lines?lines=-{}&filtered=between", buffer_id, count),
+            Some(tag),
             None,
         );
     }
@@ -617,6 +673,8 @@ impl BackendClient for WeeChatClient {
     fn fetch_buffer_list(&self) {
         let _ = self.cmd_tx.send(ClientCommand::FetchBufferList);
     }
+    // fork-hook: relay-buffer-list-retry-send
+    fn refetch_buffer_list(&self, generation: u64) -> bool { self.matrix_input_session() == Some(generation) && self.cmd_tx.send(ClientCommand::Text(crate::fork::relay_writes::RelayWrite::buffer_list_retry(generation))).is_ok() }
 
     fn fetch_version(&self) {
         self.send_api("GET /api/version", Some("_version"), None);
@@ -701,6 +759,10 @@ mod tests {
         client.connect();
         tokio::time::timeout(Duration::from_secs(5),async {
             while !matches!(rx.recv().await,Some(BackendEvent::Connected)) {}
+            // fork-hook: matrix-io-test-session
+            let Some(BackendEvent::_WeeChatSocket(generation)) = rx.recv().await else { panic!("missing relay generation") };
+            // fork-hook: relay-write-test-observe
+            client.observe_relay_map(generation);
             client.send_message("42","/otr start");
             assert!(matches!(rx.recv().await,Some(BackendEvent::LineAdded{..})));
             client.fetch_version();
