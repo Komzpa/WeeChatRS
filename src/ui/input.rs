@@ -16,7 +16,8 @@ impl WeeChatApp {
             new_text.push_str(&state.suffix);
             new_cursor_char = new_text.chars().count();
             self.input_text = new_text;
-        } else if self.request_remote_completion(id) {
+        // fork-hook: composer-request-completion
+        } else if crate::fork::ui::command_picker::request(self, ctx, id, Self::request_remote_completion) {
             // The reply is applied by `apply_remote_completion`.
         } else {
             // Start new completion
@@ -87,7 +88,11 @@ impl WeeChatApp {
         let raw_id = &buf_id[conn.prefix.len() + 1..];
         self.remote_completion_seq += 1;
         let tag = format!("input:{}", self.remote_completion_seq);
+        // fork-hook: composer-complete-at-caret
+        if !crate::fork::ui::command_picker::complete_at_caret(&mut self.fork, &*conn.client, raw_id, &self.input_text, &tag) {
         conn.client.complete(raw_id, &self.input_text, self.input_text.chars().count(), &tag);
+        // fork-hook: composer-complete-at-caret-end
+        }
         self.remote_completion = Some(RemoteCompletion {
             key: format!("{}|{}", conn.prefix, tag),
             text: self.input_text.clone(),
@@ -114,6 +119,8 @@ impl WeeChatApp {
             }
             matches.sort();
         }
+        // fork-hook: composer-offer-matches
+        if crate::fork::ui::command_picker::offer(self, &pending, &reply, &mut matches) { return; }
         let Some(first) = matches.first().cloned() else { return };
         let word_start = self.input_text.char_indices().nth(reply.position_replace)
             .map(|(i, _)| i)
@@ -200,6 +207,8 @@ impl WeeChatApp {
         let order: Vec<String> = Some(crate::ui::mentions::MENTIONS_ID.to_string()).filter(|_| self.show_mentions).into_iter()
             .chain(self.buffers.iter().filter(|b| !shown_elsewhere(b)).map(|b| b.id.clone()))
             .collect();
+        // fork-hook: cycle-buffer-visible
+        let order = crate::fork::ui::sidebar::cycle_order(self, order);
         let new_id = match &self.selected_buffer_id {
             None => self.buffers[0].id.clone(),
             Some(current) => {
@@ -207,6 +216,8 @@ impl WeeChatApp {
                 order[(idx as i32 + delta).rem_euclid(order.len() as i32) as usize].clone()
             }
         };
+        // fork-hook: cycle-buffer-fallback
+        let Some(new_id) = crate::fork::ui::sidebar::cycle_target(self, new_id) else { return };
         self.select_buffer(new_id);
     }
 
@@ -214,6 +225,8 @@ impl WeeChatApp {
         if n == 0 { return; }
         let visible: Vec<String> = self.buffers.iter()
             .filter(|b| (!b.hidden || self.show_hidden_buffers) && !shown_elsewhere(b))
+            // fork-hook: numbered-buffer-visible
+            .filter(|b| crate::fork::ui::sidebar::visible(self, b))
             .map(|b| b.id.clone())
             .collect();
         if let Some(id) = visible.get(n - 1) {
@@ -234,8 +247,14 @@ impl WeeChatApp {
             let idx = (start + i) % len;
             let buf = &self.buffers[idx];
             if buf.hidden && !self.show_hidden_buffers { continue; }
+            // fork-hook: unread-buffer-visible
+            if !crate::fork::ui::sidebar::visible(self, buf) { continue; }
+            // fork-hook: unread-upgrade-activity
+            if crate::fork::ui::sidebar::has_unread(self, buf, false) { return crate::fork::ui::sidebar::select_unread(self, buf.id.clone()); }
             if buf.activity != BufferActivity::None || buf.unread_count > 0 {
                 let id = buf.id.clone();
+                // fork-hook: unread-upgrade-jump
+                if crate::fork::matrix::upgrades::jump_unread(self, &id) { return; }
                 self.select_buffer(id);
                 return;
             }
@@ -322,6 +341,8 @@ impl WeeChatApp {
     pub(crate) fn send_current_message(&mut self) {
         if self.input_text.is_empty() { return; }
         let msg = self.input_text.clone();
+        // fork-hook: composer-pre-send
+        if crate::fork::ui::composer::pre_send(self, &msg) == crate::fork::ui::composer::Intercept::Handled { return; }
         if let Some(commands) = self.alias_commands(&msg) {
             let sensitive=commands.iter().any(|c|chat_crypto::is_sensitive_command(c));
             for command in commands {
@@ -337,6 +358,8 @@ impl WeeChatApp {
         self.history_index = None;
     }
 
+    // fork-hook: composer-record-history
+    pub(crate)
     fn record_history(&mut self, msg: String) {
         if chat_crypto::is_sensitive_command(&msg) {return;}
         if self.command_history.back().map(|s| s.as_str()) != Some(&msg) {
@@ -370,11 +393,17 @@ impl WeeChatApp {
         }
 
         // Determine pending_buffer_switch before the borrow via client_for_buffer
+        // fork-hook: composer-save-switch
+        let previous_switch = crate::fork::ui::composer::save_switch_for_send(self, &msg);
         if is_command {
             if let Some(rest) = msg.strip_prefix("/query ") {
                 self.pending_buffer_switch = rest.split_whitespace().next().map(|s| s.to_string());
+                // fork-hook: input-switch-target
+                crate::fork::ui::profile_card::track_switch(self, &msg);
             } else if let Some(after) = msg.strip_prefix("/join ").or_else(|| msg.strip_prefix("/j ")) {
                 self.pending_buffer_switch = after.split_whitespace().next().map(|s| s.to_string());
+                // fork-hook: input-join-target
+                crate::fork::ui::profile_card::track_switch(self, &msg);
             } else if let Some((id, network)) = (msg.trim() == "/ignore" || msg.starts_with("/ignore ") || msg.starts_with("/unignore "))
                 .then(|| self.selected_buffer_id.clone()).flatten()
                 .and_then(|id| Some((id.clone(), self.ignore_network(&id)?)))
@@ -411,6 +440,8 @@ impl WeeChatApp {
             } else if msg.trim() == "/sysinfo" || msg.trim() == "/systeminfo" {
                 if let Some(buffer_id) = self.selected_buffer_id.clone() {
                     let tx = self.sysinfo_tx.clone();
+                    // fork-hook: deferred-sysinfo-capture
+                    let tx = crate::fork::ui::deferred::CompletionSender::new(self, tx, &self.fork.deferred.sysinfo_results, &buffer_id);
                     tokio::task::spawn_blocking(move || {
                         let info = crate::ui::sysinfo::gather();
                         let text = crate::ui::sysinfo::format_line(&info);
@@ -441,6 +472,8 @@ impl WeeChatApp {
                     self.np_error = None;
                     let custom = msg.trim().strip_prefix("/np").map(|s| s.trim()).filter(|s| !s.is_empty()).map(|s| s.to_string());
                     let tx = self.np_tx.clone();
+                    // fork-hook: deferred-np-capture
+                    let tx = crate::fork::ui::deferred::CompletionSender::new(self, tx, &self.fork.deferred.np_results, &buffer_id);
                     tokio::spawn(async move {
                         let text = if let Some(c) = custom {
                             format!("{} 🎵", c)
@@ -474,10 +507,20 @@ impl WeeChatApp {
 
         if let Some(buffer_id) = self.selected_buffer_id.clone() {
             if let Some((client, raw_id)) = self.client_for_buffer(&buffer_id) {
+                // fork-hook: composer-wire-message
+                if !crate::fork::ui::composer::wire_input(self, &buffer_id, &msg) {
+                // fork-hook: composer-wire-query
+                let msg = crate::fork::ui::profile_card::wire_query(self, &buffer_id, &msg);
                 client.send_message(&raw_id, &msg);
+                // fork-hook: composer-wire-message-end
+                }
+                // fork-hook: composer-wire-refusal
+                if crate::fork::ui::composer::wire_refused(self) { crate::fork::ui::composer::finish_refused_wire_input(self, previous_switch); return; }
                 if is_command {
                     client.fetch_buffer_list();
                 }
+                // fork-hook: composer-local-send
+                crate::fork::ui::send_reveal::sent(self, &buffer_id, &msg);
             }
             self.echo_locally(&buffer_id, &msg);
             if opens_fset(&msg) {
@@ -495,6 +538,8 @@ impl WeeChatApp {
             }
         }
 
+        // fork-hook: composer-wire-finish
+        if crate::fork::ui::composer::finish_wire_input(self) { return; }
         if record {
             self.record_history(msg);
         }
@@ -508,10 +553,16 @@ impl WeeChatApp {
         // The buffer to show is the first word: a channel key may follow it.
         if let Some(rest) = command.strip_prefix("/query ").or_else(|| command.strip_prefix("/join ")) {
             self.pending_buffer_switch = rest.split_whitespace().next().map(str::to_string);
+            // fork-hook: command-switch-target
+            crate::fork::ui::profile_card::track_switch(self, command);
         }
 
         if let Some(buffer_id) = self.selected_buffer_id.clone() {
             if let Some((client, raw_id)) = self.client_for_buffer(&buffer_id) {
+                // fork-hook: direct-wire-query
+                let wire = crate::fork::ui::profile_card::wire_query(self, &buffer_id, command);
+                // fork-hook: direct-wire-query-text
+                let command = wire.as_ref();
                 client.send_message(&raw_id, command);
                 client.fetch_buffer_list();
             }

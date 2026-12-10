@@ -6,7 +6,7 @@ use std::{
     process::{Command, Output},
 };
 
-const FORK_BASE: &str = "e9de2ed6c32aebf60312b8ff31c414038c5aaa8b";
+const FORK_BASE: &str = "0146580df3e9807c94da8e408a8169c5676eda96";
 const FOOTPRINT: &str = include_str!("footprint.tsv");
 
 struct Allowance<'a> {

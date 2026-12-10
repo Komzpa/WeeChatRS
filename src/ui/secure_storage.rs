@@ -13,14 +13,22 @@ where
     F: FnOnce() -> R + Send + 'static,
     R: Send + 'static,
 {
+    // fork-hook: credentials-keyring-turn
+    let turn = crate::fork::credentials::provider_turn()?;
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
+        // fork-hook: credentials-keyring-turn-lifetime
+        let _turn = turn;
         let _ = tx.send(f());
     });
     rx.recv().map_err(|_| "keyring helper thread panicked or was dropped".to_string())
 }
 
 pub fn save_by_key(key: &str, password: &str) -> Result<(), String> {
+    // fork-hook: credentials-kwallet-save
+    if let Some(result) = crate::fork::credentials::save_for_desktop(key, password) { return result; }
+    // fork-hook: credentials-local-save-turn
+    let _turn = crate::fork::credentials::local_provider_turn()?;
     let key = key.to_string();
     let password = password.to_string();
     #[cfg(target_os = "linux")]
@@ -37,6 +45,10 @@ pub fn save_by_key(key: &str, password: &str) -> Result<(), String> {
 
 /// Remove a stored secret; removing one that doesn't exist is not an error.
 pub fn delete_by_key(key: &str) -> Result<(), String> {
+    // fork-hook: credentials-kwallet-delete
+    if let Some(result) = crate::fork::credentials::delete_for_desktop(key) { return result; }
+    // fork-hook: credentials-local-delete-turn
+    let _turn = crate::fork::credentials::local_provider_turn()?;
     let key = key.to_string();
     let delete = move || match Entry::new(SERVICE, &key).and_then(|e| e.delete_credential()) {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
@@ -51,6 +63,10 @@ pub fn delete_by_key(key: &str) -> Result<(), String> {
 /// A stored secret: `Ok(None)` when there is none, `Err` when the keychain couldn't
 /// be asked (locked, the prompt refused, no secret service running).
 pub fn load_by_key_checked(key: &str) -> Result<Option<String>, String> {
+    // fork-hook: credentials-kwallet-load
+    if let Some(result) = crate::fork::credentials::load_for_desktop(key) { return result; }
+    // fork-hook: credentials-local-load-turn
+    let _turn = crate::fork::credentials::local_provider_turn()?;
     let key = key.to_string();
     let load = move || match Entry::new(SERVICE, &key).and_then(|e| e.get_password()) {
         Ok(secret) => Ok(Some(secret)),

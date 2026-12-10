@@ -110,6 +110,8 @@ pub fn chat_family() -> egui::FontFamily {
 /// stack), plus the Phosphor icon font everywhere. `font_index` picks the face in a
 /// collection (`.ttc`).
 pub fn apply(ctx: &egui::Context, font_path: &str, font_index: u32) {
+    // fork-hook: matrix-chat-font-fallback
+    let definitions = crate::fork::ui::text::with_matrix_chat_font(ctx, definitions);
     ctx.set_fonts(definitions(font_path, font_index));
 }
 

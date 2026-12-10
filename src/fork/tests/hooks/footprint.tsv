@@ -2,7 +2,7 @@
 # The source archive check uses the digest to pin both upstream lines and the allowed exceptions.
 .cargo/config.toml	0	0	0	0fc30f27f20cc08c09e3b3107a7b79b0beac992fe66969a744b15900ed5322ab	-
 .dockerignore	0	0	0	74d3b59e206d3a2866b465df61181ea5d765f61097c4bcc4002cfbea4b768105	-
-.github/workflows/release.yml	0	0	0	2aa992254e7400fa13231bd9d1a8c1d3d8e0d837ebd8c27a870aafc8bc6fd40d	-
+.github/workflows/release.yml	0	0	0	a1f34984cd652dc77adea39d8e97828d068d01b3ce42ac3bce899ee24a3f2ea4	-
 .gitignore	0	0	0	d718ac948c2ab7d3234c079b2705aa579d597e04ed6448c83ac45609a32b5c8f	-
 BUILDING.md	0	0	0	8fe35f467278695af80d81df19bbb5d837a08528055f08e9046b82a481c6e10b	-
 CONTACT.md	0	0	0	4573c96ea64631b7b11fa8e742f491046aea8eeb6ce3546ad59af405393b9f5c	-
@@ -58,7 +58,7 @@ assets/themes/One Half Dark	0	0	0	e2296672f089d8476186b234bc8c46f4810d397df02951
 assets/themes/TokyoNight	0	0	0	40836def07238c031f7661ece8c4c2b6fa925e7f8ac2c79f720844aac27340d8	-
 assets/themes/iTerm2 Solarized Dark	0	0	0	9da77ad112701ac55101babbbbfdb7695cc6461ffefe9fa67224f7f9bee38dcb	-
 build-flatpak.sh	0	0	0	c24fb760538f30b8972bf400a20371ab27113d5388ad7fc1a8db10b1631fd769	-
-build-linux.sh	0	0	0	9b207c908996ded804d8f3073af11a801c9587fdb45272d1de6979b5d8f907ca	-
+build-linux.sh	0	0	0	4bb9f4fc70583008feb9bced573e637b8f5c6da74bb1af560ba95bd2f54fbcb4	-
 build-macos.sh	0	0	0	2a3570f49b7d306de29baf4472ee6bf46d3347374e7043af2b559f2b7c527a70	-
 build-msix.sh	0	0	0	aada996a449cb17bc65711448649fb100b5a046be8f74519a127ad622cde838c	-
 build-windows.sh	0	0	0	4b0b2f01a6e68d79d3c4f60d02a9d15b25f62855e3050678f1fcc6a59591f718	-
@@ -79,8 +79,8 @@ crates/chat-crypto/tests/conversations.rs	0	0	0	483bb2f47d668c1d06d95b8922d5c590
 crates/chat-crypto/tests/interop_reference.py	0	0	0	26f39849794d8aaff934e2b03dd8294d68ff0be12fa3a92542fc6c5ebb35856d	-
 docker/Dockerfile.flatpak	0	0	0	0b46c9081106f1809428f95f030efde9b636ec59b186a9866c0814da7eeb2d36	-
 docker/Dockerfile.msix	0	0	0	407ad862853caf5f94a72c15d0c98267b02956d9429553cbbce0d73284593b53	-
-docker/Dockerfile.windows-aarch64	0	0	0	b23c0d587ae74eda5aa64294c340f906b1ab464de220ba63ebd28c4b18bcfb23	-
-docker/Dockerfile.windows-x86_64	0	0	0	82457fef395f9aaae5d84a7d9f510522c50b2942db2834fc6e4857073ef23d75	-
+docker/Dockerfile.windows-aarch64	0	0	0	123647ef9823b6d4586b064178649e20277a1b8bb6facb298743e29252c6b930	-
+docker/Dockerfile.windows-x86_64	0	0	0	6fdbc41aace5d40fd897e07761a282376f8acd0c39e5afaca71d6b369b663b4d	-
 docs/architecture.md	0	0	0	c7f5838dce475a02fdd440c10cdf31950cbc660c4f26b5a864c97c32b36ce0e1	-
 docs/bouncers.md	0	0	0	7bc7e20b4f326e94be27652e6dfadc258751e3cbaee7a824674f0bdd7d71e478	-
 docs/encryption.md	0	0	0	69791d5bfa9a4144bd9466fe3f912ebac00d065e78bfd3ed8add9c9bf4385661	-
@@ -89,9 +89,9 @@ docs/irc.md	0	0	0	bcea767555478e63c585ff8615bd6229452a68056dd3dce3620b46b03925d9
 docs/packaging.md	0	0	0	d6b85734a7c781278ca86bd20ea05d24745365d08b68cf612c2935cbddb003dd	-
 packaging/flatpak/io.github.rnocx.WeeChatRS.desktop	0	0	0	7b1c62a88d85e4985dae96fb073a9d86abdddf5e2c4f59d2185d18d2f2199372	-
 packaging/flatpak/io.github.rnocx.WeeChatRS.metainfo.xml	0	0	0	a3c3673a0793719c0b76b6750024c0f0eeda0b458dd549812fa865291aaf390d	-
-packaging/flatpak/io.github.rnocx.WeeChatRS.yml	0	0	0	b925843d24cde6988035baf2ae4c888494f37ae40080e16ca91f470420ae66aa	-
+packaging/flatpak/io.github.rnocx.WeeChatRS.yml	0	0	0	4b9195a16812352e74033eb97d83ba352a032501265150bcc9d72ee9eebd1299	-
 packaging/linux/install.sh	0	0	0	1692a12bf3c08cc1698d85165a32354273df23bc6b0790df2b3f17210731134f	-
-packaging/linux/package.sh	0	0	0	a0ea1828de9f4e5281f379ec727477f46d15e4d77efd54b0e518bcd2dd4789d6	-
+packaging/linux/package.sh	0	0	0	a1e0f72b65925f2ffadf8ddadc9d4d54e07e1e39df38e91827d20298461d0f8d	-
 packaging/linux/weechatrs.desktop	0	0	0	3d6010c7598d3eba137a6e3ac8758de32e56bf29dcf982da27a28a667cb49e83	-
 packaging/msix/AppxManifest.xml	0	0	0	2827c123d274c39188638553aeb88da1ec021d7c063ca3262efb1607a8c50b75	-
 packaging/windows/package.sh	0	0	0	009df7425c60bb5ba49ba9adca0d30ba1ac059db82bb9bc2b71ab221dc91abde	-
@@ -107,7 +107,7 @@ screenshots/settings_chat.png	0	0	0	8398966faafba161f601351891dede18644dba58f0fc
 screenshots/settings_theme.png	0	0	0	13b8764092cddd9774cad06e90036701bb3de743e8721ebc525db68b3f294253	-
 screenshots/spell_check.png	0	0	0	cdb19801f90867f557caf3b57d008af93e022e4f3347aebaa7310608a63312e4	-
 screenshots/themes.png	0	0	0	994c33148f0bde2ea190c6d509e42029f5a39adc37e76414058059685382bdd6	-
-scripts/build-crypto-deps.sh	0	0	0	f20778c66664adbe6d3dbd27f942105c063ed927add5fda17812dae1029eda46	-
+scripts/build-crypto-deps.sh	0	0	0	505c0102fe33f4ec50e8df6437468552e27e07e36da4251a48ed59f032f1a875	-
 scripts/package-crypto-licenses.sh	0	0	0	a4545b77dd0855918dc466635683ccefaa6e31bce54cf1cde4d12383344400c0	-
 src/desktop_integration.rs	0	0	0	06c9e59d532af833ad3e557da586b07aaa970be9d634b15cc513060f56904cd0	-
 src/main.rs	0	0	2	bd28cb82380bcb17085a642d984a531348da6d47cb02a65a8699bf94c8537925	-

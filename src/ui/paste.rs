@@ -23,6 +23,8 @@ struct Shared {
 }
 
 pub(crate) struct PendingPaste {
+    // fork-hook: paste-captured-destination
+    pub(crate) destination: crate::fork::ui::deferred::Destination,
     buffer_id: String,
     buffer_name: String,
     text: String,
@@ -42,6 +44,8 @@ impl Drop for PasteShareUpload {
 
 /// Pasted lines still to send.
 pub(crate) struct PasteQueue {
+    // fork-hook: paste-queue-captured-destination
+    pub(crate) destination: crate::fork::ui::deferred::Destination,
     buffer_id: String,
     lines: VecDeque<String>,
     sent: usize,
@@ -96,7 +100,9 @@ impl WeeChatApp {
     pub(crate) fn ask_about_paste(&mut self, buffer_id: String, text: String) {
         let buffer_name = self.buffer_by_id(&buffer_id).map(|b| b.name.clone()).unwrap_or_default();
         let lines = paste_lines(&text);
-        self.pending_paste = Some(PendingPaste { buffer_id, buffer_name, text, lines, shared: None, error: None });
+        // fork-hook: paste-capture
+        let destination = crate::fork::ui::deferred::Destination::capture(self, buffer_id.clone());
+        self.pending_paste = Some(PendingPaste { destination, buffer_id, buffer_name, text, lines, shared: None, error: None });
     }
 
     /// Whether the paste's link can be sent: its conversation is open and connected.
@@ -164,6 +170,8 @@ impl WeeChatApp {
             self.pending_paste = None;
             return;
         }
+        // fork-hook: paste-resolve-action
+        if !crate::fork::ui::deferred::paste_action(self, &paste.destination.clone(), send || join || upload || share, join) { return; }
         if share { self.share_paste(ctx); return; }
         if !(send || join || upload) { return; }
         let paste = self.pending_paste.take().expect("shown above");
@@ -172,17 +180,22 @@ impl WeeChatApp {
                 .find(|c| paste.buffer_id.starts_with(&format!("{}/", c.prefix)))
                 .is_none_or(|c| c.backend_type != BackendType::WeeChat);
             self.paste_queue = Some(PasteQueue {
+                // fork-hook: paste-queue-carry-destination
+                destination: paste.destination,
                 buffer_id: paste.buffer_id,
                 total: paste.lines.len(),
                 lines: paste.lines.iter().map(|l| as_message(if l.is_empty() { " " } else { l })).collect(),
                 sent: 0, next_at: Instant::now(), paced,
             });
         } else if join {
+            // fork-hook: tracked-paste-join
+            if crate::fork::ui::composer::join_paste(self, ctx, &paste.buffer_id, &paste.lines) { return; }
             if !self.input_text.is_empty() && !self.input_text.ends_with(' ') { self.input_text.push(' '); }
             let text = paste.lines.join(" ");
             self.input_text.push_str(&text);
             self.focus_input = true;
-            crate::ui::input::set_cursor(ctx, crate::ui::input::input_id(), self.input_text.chars().count());
+            // fork-hook: upgrade-paste-cursor
+            crate::ui::input::set_cursor(ctx, crate::fork::ui::composer::input_id(self, crate::ui::input::input_id()), self.input_text.chars().count());
         } else if upload { self.upload_paste(paste.buffer_id, &paste.text); }
     }
 
@@ -191,6 +204,8 @@ impl WeeChatApp {
         if self.paste_share_upload.is_some() { return; }
         let Some(paste) = &self.pending_paste else { return; };
         let buffer_id = paste.buffer_id.clone();
+        // fork-hook: paste-share-check-destination
+        if paste.destination.issue(self).is_some() { return; }
         if let Some(shared) = paste.shared.clone() {
             if !self.can_share_to(&buffer_id) {
                 if let Some(paste) = &mut self.pending_paste {
@@ -281,7 +296,11 @@ impl WeeChatApp {
             if queue.paced && queue.sent >= BURST {
                 queue.next_at = now + SPACING;
             }
+            // fork-hook: paste-queue-check-destination
+            let destination = queue.destination.clone();
             let (buffer_id, done) = (queue.buffer_id.clone(), queue.lines.is_empty());
+            // fork-hook: paste-queue-address
+            if !crate::fork::ui::deferred::validate_paste_queue(self, &destination, &buffer_id) { return; }
             match self.client_for_buffer(&buffer_id).filter(|(client, _)| client.is_connected()) {
                 Some((client, raw_id)) => client.send_message(&raw_id, &line),
                 None => {

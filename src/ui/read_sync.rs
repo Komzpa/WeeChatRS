@@ -28,11 +28,15 @@ impl WeeChatApp {
     /// Whether reading `buffer_id` is told to its server: always, except on a
     /// WeeChat relay with the setting off.
     pub(crate) fn syncs_read(&self, buffer_id: &str) -> bool {
+        // fork-hook: chat-selection-read-sync
+        if crate::fork::read_state::tracked(self, buffer_id) { return false; }
         self.sync_read_weechat || !self.on_weechat(buffer_id)
     }
 
     /// A buffer on WeeChat was left: its read marker goes after its last line.
     pub(crate) fn read_sync_left(&self, buffer_id: &str) {
+        // fork-hook: chat-read-sync-left
+        if crate::fork::read_state::tracked(self, buffer_id) { return; }
         if !self.sync_read_weechat || !self.on_weechat(buffer_id) {
             return;
         }
@@ -43,6 +47,8 @@ impl WeeChatApp {
 
     /// A buffer on WeeChat was opened: WeeChat switches to it too, when asked to.
     pub(crate) fn follow_in_weechat(&self, buffer_id: &str) {
+        // fork-hook: chat-follow-on-selection
+        if crate::fork::read_state::tracked(self, buffer_id) { return; }
         if !self.follow_weechat || !self.on_weechat(buffer_id) {
             return;
         }
@@ -80,6 +86,8 @@ impl WeeChatApp {
                 ctx.request_repaint_after(POLL);
             }
         }
+        // fork-hook: relay-read-sync-tick
+        crate::fork::read_state::sync_tick(self, ctx, Instant::now());
         let Some(due) = self.read_sync_due else { return };
         let now = Instant::now();
         if now < due {
@@ -91,6 +99,8 @@ impl WeeChatApp {
             return;
         }
         let Some(id) = self.selected_buffer_id.clone().filter(|id| self.on_weechat(id)) else { return };
+        // fork-hook: relay-read-sync-earned
+        if crate::fork::read_state::tracked(self, &id) { return; }
         if let Some((client, raw_id)) = self.client_for_buffer(&id) {
             if client.is_connected() {
                 client.mark_read(&raw_id);
@@ -116,6 +126,8 @@ impl WeeChatApp {
 
     /// WeeChat dropped a buffer from its hotlist: it was read there, so it is read here.
     pub(crate) fn read_in_weechat(&mut self, buffer_id: &str) {
+        // fork-hook: relay-read-refresh-confirmed
+        if self.sync_read_weechat && crate::fork::read_state::refresh_confirmed_read(self, buffer_id) { return; }
         if !self.sync_read_weechat || self.selected_buffer_id.as_deref() == Some(buffer_id) {
             return;
         }

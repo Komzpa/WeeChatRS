@@ -1,6 +1,7 @@
 //! A dialog to edit a channel's topic in place, opened from the topic bar or the
 //! buffer list, instead of retyping the whole topic after /topic.
 
+use crate::fork::ui::edit_menu::WithEditMenu as _;
 use egui::{Key, Modifiers, RichText};
 
 use crate::ui::ansi::ANSIParser;
@@ -8,6 +9,8 @@ use crate::ui::app::{BackendType, WeeChatApp};
 
 pub(crate) struct TopicEditor {
     buffer_id: String,
+    // fork-hook: topic-destination
+    destination: crate::fork::ui::deferred::Destination,
     channel: String,
     text: String,
     original: String,
@@ -27,6 +30,8 @@ impl WeeChatApp {
         let plain: String = ANSIParser::parse(&buffer.topic).iter().map(|s| s.text.as_str()).collect();
         self.topic_editor = Some(TopicEditor {
             buffer_id: buffer_id.to_string(),
+            // fork-hook: topic-capture
+            destination: crate::fork::ui::deferred::Destination::capture(self, buffer_id.to_owned()),
             channel: buffer.name.clone(),
             text: plain.clone(),
             original: plain,
@@ -36,6 +41,12 @@ impl WeeChatApp {
     }
 
     pub(crate) fn show_topic_editor(&mut self, ctx: &egui::Context) {
+        // fork-hook: topic-account-change
+        if self.topic_editor.as_ref().is_some_and(|editor| editor.destination.matrix_account_changed(self)) {
+            self.topic_editor = None;
+        }
+        // fork-hook: topic-confirm-destination
+        let issue = self.topic_editor.as_ref().and_then(|editor| editor.destination.issue(self));
         let Some(editor) = self.topic_editor.as_mut() else { return };
         // Enter saves (the field wraps but a topic is one line); Esc cancels.
         let (enter, escape) = ctx.input_mut(|i| (
@@ -52,6 +63,8 @@ impl WeeChatApp {
                 egui::TextEdit::multiline(&mut editor.text)
                     .desired_rows(3)
                     .desired_width(f32::INFINITY)
+                    // fork-hook: topic-edit-menu
+                    .with_edit_menu()
                     .hint_text("No topic"),
             );
             if !editor.focused {
@@ -63,6 +76,8 @@ impl WeeChatApp {
             if editor.had_formatting {
                 ui.label(RichText::new("The topic's colours and formatting aren't kept when you save.").small().color(weak));
             }
+            // fork-hook: topic-destination-reason
+            crate::fork::ui::deferred::show_issue(ui, issue);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let changed = one_line(&editor.text) != one_line(&editor.original);
@@ -78,6 +93,8 @@ impl WeeChatApp {
             });
         });
         // A click outside the dialog cancels too.
+        // fork-hook: topic-confirm-current
+        let save = save && issue.is_none();
         if cancel || modal.should_close() {
             self.topic_editor = None;
         } else if save {

@@ -1,3 +1,5 @@
+// fork-hook: settings-edit-menu-import
+use crate::fork::ui::edit_menu::WithEditMenu as _;
 use crate::ui::theme::{AppTheme, ThemeColor};
 use crate::ui::app::{WeeChatApp, ConnectionProfile, BackendType};
 use crate::ui::fonts;
@@ -196,6 +198,8 @@ impl WeeChatApp {
             });
         }
         let old = self.editing_profile_idx.and_then(|i| self.profiles.get(i)).cloned();
+        // fork-hook: credentials-save-profile
+        if !crate::fork::credentials::save::profile(self, old.as_ref(), &profile)? {
         let secrets = [
             (profile.keyring_host_key(), profile.save_password, &self.editing_password,
                 old.as_ref().map(|o| o.keyring_host_key())),
@@ -220,6 +224,8 @@ impl WeeChatApp {
         }
         if !self.editing_ssh_password.is_empty() {
             self.session_ssh_passwords.insert(prefix, self.editing_ssh_password.clone());
+        }
+        // fork-hook: credentials-save-profile-end
         }
         match self.editing_profile_idx {
             Some(idx) if idx < self.profiles.len() => self.profiles[idx] = profile,
@@ -492,6 +498,8 @@ impl WeeChatApp {
             let edit = egui::TextEdit::singleline(&mut self.highlight_words_text)
                 .hint_text("your name, a project")
                 .desired_width(300.0);
+            // fork-hook: settings-highlight-edit-menu
+            let edit = edit.with_edit_menu();
             if ui.add(edit).changed() {
                 self.highlight_words = crate::ui::ignore::parse_words(&self.highlight_words_text);
             }
@@ -1072,6 +1080,10 @@ impl WeeChatApp {
                 ui.end_row();
 
                 // Passwords are per server; don't reload them on every keystroke in the URL.
+                // fork-hook: credentials-fileshare-settings
+                let passwords_ready = crate::fork::credentials::fileshare::show_status(self, ui, url_focused);
+                // fork-hook: credentials-fileshare-upstream-ready
+                let url_focused = url_focused || !passwords_ready;
                 if !url_focused {
                     self.ensure_jirafeau_passwords_loaded();
                 }
@@ -1082,13 +1094,18 @@ impl WeeChatApp {
                     ui.label(label);
                     ui.vertical(|ui| {
                         let value = if kind == "upload" { &mut self.jirafeau_upload_pw } else { &mut self.jirafeau_download_pw };
-                        let resp = ui.add(egui::TextEdit::singleline(value).password(true).hint_text("none").desired_width(220.0));
+                        // fork-hook: credentials-fileshare-edit
+                        let resp = ui.add_enabled(passwords_ready, egui::TextEdit::singleline(value).password(true).hint_text("none").desired_width(220.0));
                         // Save to the Keychain when the field is left after editing.
                         let dirty_id = resp.id.with("dirty");
                         if resp.changed() { ui.data_mut(|d| d.insert_temp(dirty_id, true)); }
+                        // fork-hook: credentials-fileshare-save
+                        if passwords_ready {
                         if resp.lost_focus() && ui.data(|d| d.get_temp::<bool>(dirty_id).unwrap_or(false)) {
                             ui.data_mut(|d| d.remove::<bool>(dirty_id));
                             self.save_jirafeau_password(kind);
+                        }
+                        // fork-hook: credentials-fileshare-save-end
                         }
                         hint(ui, help);
                     });
@@ -1228,7 +1245,8 @@ impl WeeChatApp {
                 ui.add(egui::TextEdit::singleline(&mut self.editing_ssh_password)
                     .password(true)
                     .desired_width(240.0)
-                    .hint_text(if self.editing_profile.ssh_save_password { "saved; type to change" } else { "asked when connecting" }));
+                    // fork-hook: credentials-ssh-edit-hint
+                    .hint_text(crate::fork::credentials::manual::SSH_INPUT_HINT));
                 ui.end_row();
             }
         });
@@ -1245,8 +1263,8 @@ impl WeeChatApp {
             let testing = matches!(self.ssh_test.lock().ok().and_then(|t| t.clone()), Some(Ok(ref s)) if s == "Testing…");
             if ui.add_enabled(ready && !testing, egui::Button::new("Test tunnel")).clicked() {
                 let profile = &self.editing_profile;
-                let secret = Some(self.editing_ssh_password.clone()).filter(|s| !s.is_empty())
-                    .or_else(|| profile.ssh_save_password.then(|| crate::ui::secure_storage::load_by_key(&profile.ssh_keyring_key())).flatten());
+                // fork-hook: credentials-ssh-test-secret
+                let secret = Some(self.editing_ssh_password.clone()).filter(|s| !s.is_empty());
                 let default_port = if profile.backend_type == BackendType::Soju { 6697 } else { 9001 };
                 let spec = crate::ui::ssh_tunnel::TunnelSpec {
                     server: profile.ssh_host.clone(),
@@ -1258,8 +1276,11 @@ impl WeeChatApp {
                 };
                 let (result, ctx) = (self.ssh_test.clone(), ui.ctx().clone());
                 if let Ok(mut t) = result.lock() { *t = Some(Ok("Testing…".to_string())); }
+                // fork-hook: credentials-ssh-test-profile
+                let profile = profile.clone();
                 std::thread::spawn(move || {
-                    let outcome = crate::ui::ssh_tunnel::test(&spec);
+                    // fork-hook: credentials-ssh-test
+                    let outcome = crate::fork::credentials::test_ssh(&profile, spec);
                     if let Ok(mut t) = result.lock() { *t = Some(outcome); }
                     ctx.request_repaint();
                 });
@@ -1417,7 +1438,8 @@ impl WeeChatApp {
             }
             #[cfg(not(target_os = "macos"))]
             let _ = class;
-            if ui.input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape)) {
+            // fork-hook: credentials-session-escape
+            if crate::fork::credentials::manual::connections_should_close(self, ui) {
                 close = true;
             }
             egui::CentralPanel::default()
@@ -1425,6 +1447,8 @@ impl WeeChatApp {
                 .show(ui, |ui| self.connections_contents(ui, &palette));
         });
         if close {
+            // fork-hook: credentials-close-connections
+            crate::fork::credentials::manual::close_connections(self);
             self.show_connections = false;
         }
     }
@@ -1434,6 +1458,8 @@ impl WeeChatApp {
 
         // Pending deferred actions
         let mut do_connect_idx: Option<usize> = None;
+        // fork-hook: credentials-manual-action
+        let mut do_manual_connect = None;
         let mut do_disconnect: Option<String> = None;
         let mut do_delete: Option<usize> = None;
         let mut do_edit: Option<usize> = None;
@@ -1528,6 +1554,8 @@ impl WeeChatApp {
                             ui.add(egui::TextEdit::singleline(&mut self.editing_password).password(true).desired_width(240.0));
                             ui.end_row();
                         });
+                        // fork-hook: credentials-edit-wallet-note
+                        crate::fork::credentials::manual::edit_note(self, ui);
                         if self.editing_profile.backend_type == BackendType::Injected {
                             hint(ui, "Create a token on injected-irc.com under Account settings → API tokens, and give it the read and send scopes. Add manage if you want /connect, /reconnect and /disconnect. Tokens start with inj_pat_ and are shown only once.");
                             if !self.editing_password.trim().is_empty() && !self.editing_password.trim().starts_with("inj_pat_") {
@@ -1574,6 +1602,8 @@ impl WeeChatApp {
                                 }
                             }
                             if ui.button("Cancel").clicked() {
+                                // fork-hook: credentials-cancel-edit
+                                crate::fork::credentials::manual::cancel_edit(self);
                                 self.conn_show_add = false;
                                 self.editing_profile = ConnectionProfile::default();
                                 self.editing_password.clear();
@@ -1631,6 +1661,8 @@ impl WeeChatApp {
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     if ui.small_button(icons::X).on_hover_text("Delete").clicked() { do_delete = Some(idx); }
                                     if ui.small_button(icons::PENCIL_SIMPLE).on_hover_text("Edit").clicked() { do_edit = Some(idx); }
+                                    // fork-hook: credentials-cancel-button
+                                    self.fork.credentials.show_cancel(ui, &prefix, &mut do_disconnect);
                                     if is_connected || is_pending {
                                         if ui.button("Disconnect").clicked() { do_disconnect = Some(prefix.clone()); }
                                     } else if self.conn_connect_idx == Some(idx) {
@@ -1651,6 +1683,8 @@ impl WeeChatApp {
                                             self.editing_ssh_password.clear();
                                         }
                                     } else if ui.button("Connect").clicked() {
+                                        // fork-hook: credentials-manual-connect
+                                        if crate::fork::credentials::manual::record_connect(idx, &mut do_manual_connect) { return; }
                                         // Check session cache, then keyring — skip prompt if password found.
                                         let relay_pw = self.session_passwords.get(&prefix).cloned()
                                             .or_else(|| crate::ui::secure_storage::load_by_key(&profile.keyring_host_key()));
@@ -1667,6 +1701,8 @@ impl WeeChatApp {
                                     }
                                 });
                             });
+                            // fork-hook: credentials-profile-status
+                            self.fork.credentials.show_status(ui, profile, idx, self.conn_show_add, &mut do_manual_connect);
                             if let Some(err) = conn_opt.and_then(|c| c.auth_error.as_ref()) {
                                 ui.label(RichText::new(format!("{} {}", icons::WARNING, err)).small().color(Color32::from_rgb(220, 80, 80)));
                             }
@@ -1695,6 +1731,8 @@ impl WeeChatApp {
             }
         });
 
+        // fork-hook: credentials-session-prompt
+        crate::fork::credentials::manual::show_prompt(self, ui.ctx());
         // Process deferred actions
         for (prefix, module, text) in znc_commands {
             if let Some(conn) = self.connections.iter().find(|c| c.prefix == prefix) {
@@ -1713,6 +1751,8 @@ impl WeeChatApp {
             }
         }
         if let Some(prefix) = do_disconnect {
+            // fork-hook: credentials-cancel-disconnect
+            self.fork.credentials.cancel(&prefix);
             if let Some(conn) = self.connections.iter_mut().find(|c| c.prefix == prefix) {
                 conn.client.disconnect();
                 // Asked for: not a failed login, and nothing to retry. Connect makes a
@@ -1722,6 +1762,8 @@ impl WeeChatApp {
                 conn.auto_reconnect = false;
             }
         }
+        // fork-hook: credentials-queue-actions
+        let (do_edit, do_delete) = crate::fork::credentials::manual::queue(self, do_manual_connect, do_edit, do_delete, ui.ctx());
         if let Some(idx) = do_delete {
             if idx < self.profiles.len() {
                 let gone = self.profiles.remove(idx);
@@ -1752,6 +1794,8 @@ impl WeeChatApp {
                 self.conn_show_add = true;
             }
         }
+        // fork-hook: credentials-block-add
+        let toggle_add = toggle_add && !crate::fork::credentials::manual::blocks_add(self);
         if toggle_add {
             self.editing_profile = ConnectionProfile::default();
             self.editing_password.clear();

@@ -155,7 +155,7 @@ The client sends the WebSocket origin `weechatrs://app`. A relay that restricts 
 
 ## Rebase runbook
 
-The upstream base is `e9de2ed6c32aebf60312b8ff31c414038c5aaa8b`.
+The upstream base is `0146580df3e9807c94da8e408a8169c5676eda96`.
 The moving local tag is `fork-base`. The maintained series is the `master`
 branch of the fork. If the tag is missing, set `base` to the recorded SHA
 and run `git tag fork-base "$base"`.

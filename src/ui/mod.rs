@@ -17,7 +17,11 @@ mod sysinfo;
 
 mod settings;
 mod oper;
+// fork-hook: input-module
+pub(crate)
 mod input;
+// fork-hook: emoji-module-access
+pub(crate)
 mod emoji;
 pub(crate) mod secure_storage;
 pub(crate) mod fonts;

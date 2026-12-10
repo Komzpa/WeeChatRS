@@ -2,6 +2,7 @@
 //! own at the top of the buffer list, like WeeChat's highmon on every connection.
 //! A click on a line goes to its buffer, scrolled to that line.
 
+use crate::fork::ui::edit_menu::WithEditMenu as _;
 use chrono::{DateTime, Local, Utc};
 use egui::{Color32, FontId, Label, RichText, text::LayoutJob};
 
@@ -181,7 +182,8 @@ impl WeeChatApp {
                         clear = ui.add_enabled(!found.is_empty(), egui::Button::new("Clear"))
                             .on_hover_text("Hide these mentions; new ones still show")
                             .clicked();
-                        ui.add(egui::TextEdit::singleline(&mut self.mentions.query).hint_text("Filter…").desired_width(200.0));
+                        // fork-hook: mentions-filter-edit-menu
+                        ui.add(egui::TextEdit::singleline(&mut self.mentions.query).hint_text("Filter…").desired_width(200.0).with_edit_menu());
                     });
                 });
             });

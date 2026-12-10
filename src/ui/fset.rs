@@ -8,6 +8,7 @@
 //! closes. A WeeChat that can't report them keeps its format and the panel falls back
 //! to parsing fset's default one-line layout.
 
+use crate::fork::ui::edit_menu::WithEditMenu as _;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -747,6 +748,8 @@ pub fn show_fset_panel(
             let edit = TextEdit::singleline(&mut state.filter)
                 .hint_text("Filter: name, f:irc, t:bool, d (changed), =value, c:condition")
                 .desired_width((ui.available_width() * 0.45).clamp(180.0, 420.0));
+            // fork-hook: fset-filter-edit-menu
+            let edit = edit.with_edit_menu();
             let res = ui.add(edit);
             if res.changed() {
                 if is_plain_filter(state.filter.trim()) {
@@ -980,7 +983,8 @@ fn value_cell(
     let color = if inherited { colors.muted } else if opt.is_changed || pending.is_some() { colors.accent } else { colors.text };
 
     if state.editing.as_deref() == Some(opt.name.as_str()) {
-        let res = ui.put(rect.shrink2(egui::vec2(0.0, 2.0)), TextEdit::singleline(&mut state.edit_value).font(font_id.clone()));
+        // fork-hook: fset-value-edit-menu
+        let res = ui.put(rect.shrink2(egui::vec2(0.0, 2.0)), TextEdit::singleline(&mut state.edit_value).font(font_id.clone()).with_edit_menu_id(("fset-value", &opt.name)));
         if !res.has_focus() && !res.lost_focus() {
             res.request_focus();
         }
@@ -1082,6 +1086,8 @@ fn details_pane(
                 TextEdit::singleline(&mut state.detail_value)
                     .font(font_id.clone())
                     .hint_text(hint)
+                    // fork-hook: fset-detail-edit-menu
+                    .with_edit_menu_id(("fset-detail", &opt.name))
                     .desired_width((ui.available_width() - 150.0).max(160.0)),
             );
             let submit = res.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
